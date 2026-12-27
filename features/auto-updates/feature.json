@@ -1,0 +1,8 @@
+{
+    "name": "Auto Updates",
+    "slug": "auto-updates",
+    "version": "1.0.0",
+    "description": "Replaces Companion Auto Update. Provides daily automatic updates for WordPress core, plugins, themes, and translations with configurable delays and exclusion lists.",
+    "author": "PressWOW",
+    "feature_class": "PressWOW\\Miscellaneous\\Features\\AutoUpdates\\Feature"
+}

@@ -1,0 +1,8 @@
+{
+    "name": "Exclude Headline from TOC",
+    "slug": "toc-exclude",
+    "version": "1.0.0",
+    "description": "Adds a toggle to the Heading block that excludes individual headings from the Table of Contents block.",
+    "author": "PressWOW",
+    "feature_class": "PressWOW\\Miscellaneous\\Features\\TocExclude\\Feature"
+}

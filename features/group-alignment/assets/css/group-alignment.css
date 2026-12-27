@@ -1,0 +1,24 @@
+/**
+ * Group Alignment — Frontend Styles
+ *
+ * Float styles for the Group block when aligned left or right.
+ * Uses logical properties for RTL compatibility.
+ */
+
+.wp-block-group.alignleft {
+	float: left;
+	max-width: 50%;
+	margin-inline-start: 0;
+	margin-inline-end: 2em;
+	margin-block-start: 0;
+	margin-block-end: 1em;
+}
+
+.wp-block-group.alignright {
+	float: right;
+	max-width: 50%;
+	margin-inline-start: 2em;
+	margin-inline-end: 0;
+	margin-block-start: 0;
+	margin-block-end: 1em;
+}

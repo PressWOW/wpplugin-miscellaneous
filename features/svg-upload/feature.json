@@ -1,0 +1,8 @@
+{
+    "name": "SVG Upload",
+    "slug": "svg-upload",
+    "version": "1.0.0",
+    "description": "Enables SVG file uploads with automatic sanitization and proper media library integration.",
+    "author": "PressWOW",
+    "feature_class": "PressWOW\\Miscellaneous\\Features\\SvgUpload\\Feature"
+}

@@ -1,0 +1,10 @@
+{
+	"fields": [
+		{
+			"label": "Menu Items to Hide",
+			"name": "pwmisc_admin_overflow_menu_items",
+			"type": "checkbox",
+			"description": "Select admin menu items to move into the overflow section. These items will be hidden behind a 'More...' toggle at the bottom of the sidebar."
+		}
+	]
+}

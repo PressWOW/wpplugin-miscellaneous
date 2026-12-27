@@ -1,0 +1,8 @@
+{
+    "name": "Admin Overflow Menu",
+    "slug": "admin-overflow-menu",
+    "version": "1.0.0",
+    "description": "Adds a 'More\u2026' toggle at the bottom of the admin sidebar to hide selected menu items behind an expandable overflow section.",
+    "author": "PressWOW",
+    "feature_class": "PressWOW\\Miscellaneous\\Features\\AdminOverflowMenu\\Feature"
+}

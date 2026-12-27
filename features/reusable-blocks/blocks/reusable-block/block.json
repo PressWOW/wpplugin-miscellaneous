@@ -1,0 +1,154 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "pwmisc/reusable-block",
+	"title": "Reusable Block",
+	"category": "design",
+	"icon": "layout",
+	"description": "Embed a centrally-managed reusable block. It stays linked and updates everywhere when the source changes.",
+	"keywords": [ "reusable", "synced", "global", "shared", "block" ],
+	"textdomain": "presswow-miscellaneous",
+	"editorScript": "file:../../build/editor/index.js",
+	"editorStyle": [
+		"wp-block-group-editor",
+		"wp-block-columns-editor",
+		"file:../../assets/css/reusable-block-editor.css"
+	],
+	"render": "file:./render.php",
+	"supports": {
+		"__experimentalSettings": true,
+		"html": false,
+		"align": [ "wide", "full" ],
+		"anchor": true,
+		"ariaLabel": true,
+		"background": {
+			"backgroundImage": true,
+			"backgroundSize": true,
+			"__experimentalDefaultControls": {
+				"backgroundImage": true
+			}
+		},
+		"color": {
+			"gradients": true,
+			"heading": true,
+			"button": true,
+			"link": true,
+			"__experimentalDefaultControls": {
+				"background": true,
+				"text": true
+			}
+		},
+		"shadow": true,
+		"spacing": {
+			"margin": [ "top", "bottom" ],
+			"padding": true,
+			"blockGap": true,
+			"__experimentalDefaultControls": {
+				"padding": true,
+				"blockGap": true
+			}
+		},
+		"dimensions": {
+			"minHeight": true
+		},
+		"__experimentalBorder": {
+			"color": true,
+			"radius": true,
+			"style": true,
+			"width": true,
+			"__experimentalDefaultControls": {
+				"color": true,
+				"radius": true,
+				"style": true,
+				"width": true
+			}
+		},
+		"position": {
+			"sticky": true
+		},
+		"typography": {
+			"fontSize": true,
+			"lineHeight": true,
+			"__experimentalFontFamily": true,
+			"__experimentalFontWeight": true,
+			"__experimentalFontStyle": true,
+			"__experimentalTextTransform": true,
+			"__experimentalTextDecoration": true,
+			"__experimentalLetterSpacing": true,
+			"__experimentalDefaultControls": {
+				"fontSize": true
+			}
+		},
+		"layout": {
+			"allowSizingOnChildren": true
+		},
+		"customClassName": true,
+		"className": true,
+		"reusable": false,
+		"multiple": true
+	},
+	"attributes": {
+		"ref": {
+			"type": "number"
+		},
+		"overrides": {
+			"type": "object",
+			"default": {}
+		},
+		"tagName": {
+			"type": "string",
+			"enum": [ "div", "header", "main", "section", "article", "aside", "footer" ],
+			"default": "div",
+			"role": "local"
+		},
+		"align": {
+			"type": "string",
+			"enum": [ "wide", "full", "" ],
+			"role": "local"
+		},
+		"className": {
+			"type": "string",
+			"role": "local"
+		},
+		"style": {
+			"type": "object",
+			"role": "local"
+		},
+		"backgroundColor": {
+			"type": "string",
+			"role": "local"
+		},
+		"textColor": {
+			"type": "string",
+			"role": "local"
+		},
+		"gradient": {
+			"type": "string",
+			"role": "local"
+		},
+		"fontSize": {
+			"type": "string",
+			"role": "local"
+		},
+		"fontFamily": {
+			"type": "string",
+			"role": "local"
+		},
+		"borderColor": {
+			"type": "string",
+			"role": "local"
+		},
+		"layout": {
+			"type": "object",
+			"role": "local"
+		},
+		"ariaLabel": {
+			"type": "string",
+			"role": "local"
+		},
+		"anchor": {
+			"type": "string",
+			"role": "local"
+		}
+	}
+}

@@ -1,0 +1,8 @@
+{
+	"name": "Reusable Blocks",
+	"slug": "reusable-blocks",
+	"version": "1.0.0",
+	"description": "Centrally-managed, dynamically-linked content blocks. Author content once in a translatable Reusable Block, embed it anywhere with the Reusable Block block, and it updates everywhere when the source changes. When the source has a single root block, its settings (alignment, spacing, colours, typography) can be adjusted per instance while the content stays locked.",
+	"author": "PressWOW",
+	"feature_class": "PressWOW\\Miscellaneous\\Features\\ReusableBlocks\\Feature"
+}

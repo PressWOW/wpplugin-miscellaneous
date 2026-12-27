@@ -1,0 +1,91 @@
+{
+	"fields": [
+		{
+			"label": "Schedule",
+			"type": "tab"
+		},
+		{
+			"label": "Daily Update Time",
+			"name": "pwmisc_auto_updates_daily_time",
+			"type": "time",
+			"description": "Time of day to check and install updates. Uses the site timezone configured in Settings -> General.",
+			"default": "03:00"
+		},
+		{
+			"label": "Core Major Update Delay",
+			"name": "pwmisc_auto_updates_core_major_delay",
+			"type": "number",
+			"description": "Days to wait before installing a major core update (e.g., 6.5 -> 6.6). Set to 0 to install immediately.",
+			"default": 1,
+			"min": 0,
+			"max": 30,
+			"step": 1
+		},
+		{
+			"label": "Core Minor Update Delay",
+			"name": "pwmisc_auto_updates_core_minor_delay",
+			"type": "number",
+			"description": "Days to wait before installing a minor core update (e.g., 6.5 -> 6.5.1). Includes security releases. Set to 0 to install immediately.",
+			"default": 0,
+			"min": 0,
+			"max": 30,
+			"step": 1
+		},
+		{
+			"label": "Plugin Update Delay",
+			"name": "pwmisc_auto_updates_plugin_delay",
+			"type": "number",
+			"description": "Days to wait before installing plugin updates. Set to 0 to install immediately.",
+			"default": 0,
+			"min": 0,
+			"max": 30,
+			"step": 1
+		},
+		{
+			"label": "Theme Update Delay",
+			"name": "pwmisc_auto_updates_theme_delay",
+			"type": "number",
+			"description": "Days to wait before installing theme updates. Set to 0 to install immediately.",
+			"default": 0,
+			"min": 0,
+			"max": 30,
+			"step": 1
+		},
+		{
+			"label": "Translation Update Delay",
+			"name": "pwmisc_auto_updates_translation_delay",
+			"type": "number",
+			"description": "Days to wait before installing translation updates. Set to 0 to install immediately.",
+			"default": 0,
+			"min": 0,
+			"max": 30,
+			"step": 1
+		},
+		{
+			"label": "Exclusions",
+			"type": "tab"
+		},
+		{
+			"label": "Excluded Plugins",
+			"name": "pwmisc_auto_updates_excluded_plugins",
+			"type": "checkbox",
+			"description": "Select plugins that should never be auto-updated. Useful for plugins that require manual testing after updates."
+		},
+		{
+			"label": "Excluded Themes",
+			"name": "pwmisc_auto_updates_excluded_themes",
+			"type": "checkbox",
+			"description": "Select themes that should never be auto-updated."
+		},
+		{
+			"label": "Actions",
+			"type": "tab"
+		},
+		{
+			"label": "Run Updates Now",
+			"name": "pwmisc_auto_updates_run_now",
+			"type": "message",
+			"description": "Manually trigger the update process. This runs the same routine as the daily cron job."
+		}
+	]
+}

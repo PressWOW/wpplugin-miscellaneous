@@ -1,0 +1,21 @@
+{
+	"fields": [
+		{
+			"label": "Tab Away Text",
+			"name": "pwmisc_tab_away_text",
+			"type": "text",
+			"description": "The text shown in the browser tab when the user leaves the page. Use {{site_title}} to insert the site name.",
+			"default": "We miss you 😢 {{site_title}}"
+		},
+		{
+			"label": "Timer (seconds)",
+			"name": "pwmisc_tab_away_timer",
+			"type": "number",
+			"description": "Number of seconds to wait before changing the tab title.",
+			"default": 240,
+			"min": 1,
+			"max": 3600,
+			"step": 1
+		}
+	]
+}

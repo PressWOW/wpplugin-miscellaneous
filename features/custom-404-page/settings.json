@@ -1,0 +1,11 @@
+{
+	"fields": [
+		{
+			"label": "404 Page",
+			"name": "pwmisc_custom_404_page_id",
+			"type": "page_search",
+			"description": "Search and select the published or private page to show for frontend 404 requests. If no valid page is selected, the normal theme 404 is used.",
+			"default": 0
+		}
+	]
+}

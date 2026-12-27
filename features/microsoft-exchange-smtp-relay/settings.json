@@ -1,0 +1,35 @@
+{
+	"fields": [
+		{
+			"label": "Default From Name",
+			"name": "pwmisc_exchange_smtp_from_name",
+			"type": "text",
+			"description": "Forced sender name for all WordPress emails sent through the relay."
+		},
+		{
+			"label": "Default From Email",
+			"name": "pwmisc_exchange_smtp_from_email",
+			"type": "email",
+			"description": "Forced sender email address for all WordPress emails sent through the relay."
+		},
+		{
+			"label": "Default Reply-To",
+			"name": "pwmisc_exchange_smtp_reply_to",
+			"type": "email",
+			"description": "Optional. When filled, this Reply-To address is used for all outgoing emails."
+		},
+		{
+			"label": "SMTP Host",
+			"name": "pwmisc_exchange_smtp_host",
+			"type": "text",
+			"description": "Hostname of the SMTP relay server."
+		},
+		{
+			"label": "SMTP Port",
+			"name": "pwmisc_exchange_smtp_port",
+			"type": "number",
+			"description": "Port used by the SMTP relay server.",
+			"default": 25
+		}
+	]
+}

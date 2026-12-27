@@ -1,0 +1,8 @@
+{
+    "name": "Clean Admin",
+    "slug": "clean-admin",
+    "version": "1.0.0",
+    "description": "Removes unnecessary WordPress admin UI elements like menus, dashboard widgets, help tabs, and admin bar nodes.",
+    "author": "PressWOW",
+    "feature_class": "PressWOW\\Miscellaneous\\Features\\CleanAdmin\\Feature"
+}

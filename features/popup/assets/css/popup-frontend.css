@@ -1,0 +1,220 @@
+/**
+ * Popup Frontend Styles
+ *
+ * BEM block: pwmisc-popup
+ */
+
+/* ==========================================================================
+   Base Container
+   ========================================================================== */
+
+:where(.pwmisc-popup) {
+	position: fixed;
+	inset: 0;
+	box-sizing: border-box;
+	width: 100%;
+	height: 100%;
+	max-width: none;
+	max-height: none;
+	margin: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	overflow: hidden;
+	display: none;
+	z-index: 999998;
+	padding: 20px;
+	pointer-events: none;
+	align-items: center;
+	justify-content: center;
+}
+
+:where(.pwmisc-popup--active[open]) {
+	display: flex;
+}
+
+:where(.pwmisc-popup)::backdrop {
+	background: transparent;
+}
+
+/* ==========================================================================
+   Overlay
+   ========================================================================== */
+
+:where(.pwmisc-popup__overlay) {
+	background-color: rgba(0, 0, 0, 0.5);
+	position: fixed;
+	inset: 0;
+	z-index: 999998;
+	pointer-events: auto;
+}
+
+/* ==========================================================================
+   Inner Popup
+   ========================================================================== */
+
+:where(.pwmisc-popup__inner) {
+	position: relative;
+	z-index: 999999;
+	background: #fff;
+	border-radius: 8px;
+	box-shadow: 0 4px 24px rgba(0, 0, 0, 0.15);
+	max-width: 640px;
+	min-width: 0;
+	max-height: 90vh;
+	max-height: 90dvh;
+	height: fit-content;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	padding: 0;
+	pointer-events: auto;
+}
+
+/* ==========================================================================
+   Close Button
+   ========================================================================== */
+
+:where(.pwmisc-popup__close) {
+	position: absolute;
+	top: 12px;
+	right: 12px;
+	background: transparent;
+	border: none;
+	cursor: pointer;
+	width: 44px;
+	height: 44px;
+	border-radius: 50%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	z-index: 1;
+	color: inherit;
+	transition: background-color 0.2s, color 0.2s;
+}
+
+:where(.pwmisc-popup__close:focus-visible) {
+	outline: 2px solid currentcolor;
+	outline-offset: 2px;
+}
+
+:where(.pwmisc-popup__inner:has(> .pwmisc-popup__close)) {
+	box-sizing: border-box;
+	padding-top: 68px;
+}
+
+/* ==========================================================================
+   Content
+   ========================================================================== */
+
+:where(.pwmisc-popup__content) {
+	min-height: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+	overflow-wrap: anywhere;
+}
+
+:where(.pwmisc-popup__content > *:first-child) {
+	margin-top: 0;
+}
+
+:where(.pwmisc-popup__content > *:last-child) {
+	margin-bottom: 0;
+}
+
+/* ==========================================================================
+   Desktop Position Modifiers (≥769px)
+   ========================================================================== */
+
+@media (min-width: 769px) {
+
+	.pwmisc-popup--custom-width .pwmisc-popup__inner {
+		max-width: var(--pwmisc-popup-width);
+	}
+
+	.pwmisc-popup--pos-center {
+		align-items: center;
+		justify-content: center;
+	}
+
+	.pwmisc-popup--pos-top-left {
+		align-items: flex-start;
+		justify-content: flex-start;
+	}
+
+	.pwmisc-popup--pos-top-center {
+		align-items: flex-start;
+		justify-content: center;
+	}
+
+	.pwmisc-popup--pos-top-right {
+		align-items: flex-start;
+		justify-content: flex-end;
+	}
+
+	.pwmisc-popup--pos-middle-left {
+		align-items: center;
+		justify-content: flex-start;
+	}
+
+	.pwmisc-popup--pos-middle-center {
+		align-items: center;
+		justify-content: center;
+	}
+
+	.pwmisc-popup--pos-middle-right {
+		align-items: center;
+		justify-content: flex-end;
+	}
+
+	.pwmisc-popup--pos-bottom-left {
+		align-items: flex-end;
+		justify-content: flex-start;
+	}
+
+	.pwmisc-popup--pos-bottom-center {
+		align-items: flex-end;
+		justify-content: center;
+	}
+
+	.pwmisc-popup--pos-bottom-right {
+		align-items: flex-end;
+		justify-content: flex-end;
+	}
+}
+
+/* ==========================================================================
+   Mobile (≤768px)
+   ========================================================================== */
+
+@media (max-width: 768px) {
+
+	:where(.pwmisc-popup) {
+		padding: 0;
+		align-items: flex-end;
+	}
+
+	:where(.pwmisc-popup__inner) {
+		width: 100%;
+		max-width: 100%;
+		max-height: 80vh;
+		max-height: 80dvh;
+	}
+
+	/* Mobile position modifiers */
+	.pwmisc-popup--mobile-top {
+		align-items: flex-start;
+		justify-content: center;
+	}
+
+	.pwmisc-popup--mobile-middle {
+		align-items: center;
+		justify-content: center;
+	}
+
+	.pwmisc-popup--mobile-bottom {
+		align-items: flex-end;
+		justify-content: center;
+	}
+
+}

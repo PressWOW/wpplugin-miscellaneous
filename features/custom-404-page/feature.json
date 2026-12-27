@@ -1,0 +1,8 @@
+{
+    "name": "Custom 404 Page",
+    "slug": "custom-404-page",
+    "version": "1.0.0",
+    "description": "Shows a selected WordPress page for frontend 404 requests without redirecting, while preserving the 404 HTTP status.",
+    "author": "PressWOW",
+    "feature_class": "PressWOW\\Miscellaneous\\Features\\Custom404Page\\Feature"
+}

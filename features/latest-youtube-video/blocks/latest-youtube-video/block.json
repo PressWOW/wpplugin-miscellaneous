@@ -1,0 +1,33 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "pwmisc/latest-youtube-video",
+	"title": "Latest YouTube Video",
+	"description": "Displays the most recent video from a YouTube channel.",
+	"category": "embed",
+	"icon": "video-alt3",
+	"keywords": [ "youtube", "video", "channel", "latest", "embed" ],
+	"editorScript": "file:../../build/editor/index.js",
+	"render": "file:./latest-youtube-video.php",
+	"attributes": {
+		"channelId": {
+			"type": "string",
+			"default": ""
+		},
+		"caption": {
+			"type": "string",
+			"default": ""
+		},
+		"allowResponsive": {
+			"type": "boolean",
+			"default": true
+		}
+	},
+	"supports": {
+		"align": true,
+		"html": false,
+		"spacing": {
+			"margin": true
+		}
+	}
+}

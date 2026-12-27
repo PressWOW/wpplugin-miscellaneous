@@ -1,0 +1,8 @@
+{
+    "name": "Page Ordering",
+    "slug": "page-ordering",
+    "version": "1.0.0",
+    "description": "Drag-and-drop ordering for pages and other hierarchical post types in the admin list table.",
+    "author": "PressWOW",
+    "feature_class": "PressWOW\\Miscellaneous\\Features\\PageOrdering\\Feature"
+}

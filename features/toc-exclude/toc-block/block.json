@@ -1,0 +1,39 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "core/table-of-contents",
+	"version": "1.0.0",
+	"title": "Table of Contents",
+	"description": "Displays a table of contents from the headings in the post. Respects the Exclude from Table of Contents toggle on individual headings.",
+	"category": "layout",
+	"icon": "list-view",
+	"keywords": [ "toc", "table of contents", "headings", "navigation" ],
+	"render": "file:./table-of-contents.php",
+	"supports": {
+		"anchor": true,
+		"html": false,
+		"color": {
+			"text": true,
+			"background": true,
+			"link": true
+		},
+		"spacing": {
+			"padding": true,
+			"margin": true
+		},
+		"typography": {
+			"fontSize": true,
+			"lineHeight": true
+		}
+	},
+	"attributes": {
+		"ordered": {
+			"type": "boolean",
+			"default": true
+		},
+		"maxLevel": {
+			"type": "number",
+			"default": 6
+		}
+	}
+}

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80" role="img" aria-labelledby="title">
+	<title id="title">PressWOW E2E SVG</title>
+	<rect width="120" height="80" fill="#1d4ed8"/>
+	<circle cx="88" cy="40" r="22" fill="#facc15"/>
+	<path d="M16 56 L42 20 L68 56 Z" fill="#ffffff"/>
+</svg>

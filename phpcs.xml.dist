@@ -1,0 +1,52 @@
+<?xml version="1.0"?>
+<ruleset name="PressWOW Miscellaneous QA">
+	<description>Local QA for PressWOW Miscellaneous.</description>
+	<arg name="extensions" value="php"/>
+	<arg name="colors"/>
+	<arg value="p"/>
+	<arg name="tab-width" value="4"/>
+	<config name="testVersion" value="8.5-"/>
+	<config name="minimum_supported_wp_version" value="7.2"/>
+	<file>presswow-miscellaneous.php</file>
+	<file>uninstall.php</file>
+	<file>src</file>
+	<file>features</file>
+	<exclude-pattern>*/vendor/*</exclude-pattern>
+	<exclude-pattern>*/node_modules/*</exclude-pattern>
+	<exclude-pattern>*/build/*</exclude-pattern>
+	<exclude-pattern>*/bin/*</exclude-pattern>
+	<exclude-pattern>*/.worktrees/*</exclude-pattern>
+	<exclude-pattern>*/.claude/worktrees/*</exclude-pattern>
+	<rule ref="PHPCompatibilityWP"/>
+	<rule ref="WordPress-Core">
+		<exclude name="WordPress.Files.FileName"/>
+	</rule>
+	<rule ref="WordPress-Extra">
+		<exclude name="WordPress.Files.FileName"/>
+	</rule>
+	<rule ref="WordPress.WP.I18n">
+		<properties>
+			<property name="text_domain" type="array">
+				<element value="presswow-miscellaneous"/>
+			</property>
+		</properties>
+	</rule>
+	<rule ref="Generic.WhiteSpace.ScopeIndent">
+		<properties>
+			<property name="exact" value="true"/>
+			<property name="indent" value="4"/>
+			<property name="tabIndent" value="true"/>
+			<property name="ignoreIndentationTokens" type="array">
+				<element value="T_HEREDOC"/>
+				<element value="T_NOWDOC"/>
+				<element value="T_INLINE_HTML"/>
+			</property>
+		</properties>
+	</rule>
+	<rule ref="WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase">
+		<exclude-pattern>*/features/svg-upload/src/Feature.php</exclude-pattern>
+		<exclude-pattern>*/features/microsoft-exchange-smtp-relay/src/Email_Queue.php</exclude-pattern>
+		<exclude-pattern>*/features/microsoft-exchange-smtp-relay/src/Relay_Mailer.php</exclude-pattern>
+		<exclude-pattern>*/features/microsoft-exchange-smtp-relay/src/Queue_PHPMailer.php</exclude-pattern>
+	</rule>
+</ruleset>

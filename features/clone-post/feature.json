@@ -1,0 +1,8 @@
+{
+    "name": "Clone Post",
+    "slug": "clone-post",
+    "version": "1.0.0",
+    "description": "Clone posts individually or in bulk. Adds a “Clone” row action and a “Duplicate” bulk action to post types with an admin interface. Each copy is saved as a draft.",
+    "author": "PressWOW",
+    "feature_class": "PressWOW\\Miscellaneous\\Features\\ClonePost\\Feature"
+}

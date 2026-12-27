@@ -1,0 +1,8 @@
+{
+    "name": "Latest YouTube Video",
+    "slug": "latest-youtube-video",
+    "version": "1.0.0",
+    "description": "Block that displays the latest video from a YouTube channel, fetched via RSS with server-side caching.",
+    "author": "PressWOW",
+    "feature_class": "PressWOW\\Miscellaneous\\Features\\LatestYoutubeVideo\\Feature"
+}

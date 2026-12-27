@@ -1,0 +1,8 @@
+{
+    "name": "Hide Title Prefixes",
+    "slug": "hide-title-prefixes",
+    "version": "1.0.0",
+    "description": "Removes WordPress's Private: and Protected: prefixes from frontend post titles.",
+    "author": "PressWOW",
+    "feature_class": "PressWOW\\Miscellaneous\\Features\\HideTitlePrefixes\\Feature"
+}

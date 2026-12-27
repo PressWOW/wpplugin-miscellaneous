@@ -1,0 +1,8 @@
+{
+    "name": "Depublication",
+    "slug": "depublication",
+    "version": "1.0.0",
+    "description": "Schedule a date and time to automatically take published or future-planned posts offline. Posts transition to pending review (or draft) via WP-Cron.",
+    "author": "PressWOW",
+    "feature_class": "PressWOW\\Miscellaneous\\Features\\Depublication\\Feature"
+}

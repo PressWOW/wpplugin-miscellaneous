@@ -1,0 +1,8 @@
+{
+    "name": "Popup",
+    "slug": "popup",
+    "version": "1.0.0",
+    "description": "Show customizable popups with Gutenberg content, triggered by time delay, user activity, URL parameters, or exit intent. Supports per-popup positioning, overlay, targeting, and frequency control.",
+    "author": "PressWOW",
+    "feature_class": "PressWOW\\Miscellaneous\\Features\\Popup\\Feature"
+}

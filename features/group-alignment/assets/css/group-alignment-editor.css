@@ -1,0 +1,11 @@
+/**
+ * Group Alignment — Editor Styles
+ *
+ * Constrains the Group block width in the editor when aligned left or right,
+ * so the WYSIWYG preview matches the frontend float behavior.
+ */
+
+.wp-block[data-type="core/group"][data-align="left"],
+.wp-block[data-type="core/group"][data-align="right"] {
+	max-width: 50%;
+}

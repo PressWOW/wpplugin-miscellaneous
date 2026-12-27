@@ -1,0 +1,8 @@
+{
+    "name": "SMTP Relay",
+    "slug": "microsoft-exchange-smtp-relay",
+    "version": "1.0.0",
+    "description": "Queues WordPress emails and delivers them asynchronously through a configured SMTP relay.",
+    "author": "PressWOW",
+    "feature_class": "PressWOW\\Miscellaneous\\Features\\MicrosoftExchangeSmtpRelay\\Feature"
+}

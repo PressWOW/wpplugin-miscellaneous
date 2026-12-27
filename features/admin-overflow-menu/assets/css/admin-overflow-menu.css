@@ -1,0 +1,12 @@
+/**
+ * Admin Overflow Menu styles.
+ *
+ * Minimal styles — the toggle inherits WordPress admin menu styling.
+ *
+ * @package PressWOW\Miscellaneous\Features\AdminOverflowMenu
+ */
+
+/* Toggle button — ensure pointer cursor on the anchor. */
+#adminmenu #pwmisc-overflow-toggle a {
+	cursor: pointer;
+}

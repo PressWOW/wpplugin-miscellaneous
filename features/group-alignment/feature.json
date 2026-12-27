@@ -1,0 +1,8 @@
+{
+    "name": "Group Block Side Alignments",
+    "slug": "group-alignment",
+    "version": "1.0.0",
+    "description": "Adds left and right alignment to the Group block, allowing text to flow around it like the Image block.",
+    "author": "PressWOW",
+    "feature_class": "PressWOW\\Miscellaneous\\Features\\GroupAlignment\\Feature"
+}

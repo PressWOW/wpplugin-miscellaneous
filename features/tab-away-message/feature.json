@@ -1,0 +1,8 @@
+{
+    "name": "Tab Away Message",
+    "slug": "tab-away-message",
+    "version": "1.0.0",
+    "description": "Changes the browser tab title when the user leaves the page to remind them to come back.",
+    "author": "PressWOW",
+    "feature_class": "PressWOW\\Miscellaneous\\Features\\TabAwayMessage\\Feature"
+}
