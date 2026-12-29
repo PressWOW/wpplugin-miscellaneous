@@ -1,34 +1,29 @@
 /**
  * SVG Upload — Admin media library styles.
  *
- * Ensures SVGs display fully (not cropped) in the WordPress
- * media library grid and detail views.
+ * Ensures SVGs display uncropped across the media library grid, sidebar,
+ * attachment details panel, and media modal.
  */
 
-/* Grid view: show full SVG inside the thumbnail container */
-.attachment .thumbnail[src$=".svg"],
-.attachment .thumbnail.pwmisc-svg-thumbnail {
-	width: 100%;
+.attachment .thumbnail img:is([src$=".svg" i], [src*=".svg?" i]) {
+	box-sizing: border-box;
 	height: 100%;
 	object-fit: contain;
 	padding: 8px;
+	width: 100%;
+}
+
+.media-frame .thumbnail img:is([src$=".svg" i], [src*=".svg?" i]) {
 	box-sizing: border-box;
-}
-
-/* Detail view: constrain SVG to the detail panel */
-.attachment-details .details-image[src$=".svg"],
-.attachment-details .details-image.pwmisc-svg-detail {
-	width: 100%;
-	height: auto;
-	max-height: 300px;
-	object-fit: contain;
-}
-
-/* Media modal: SVG in attachment display settings */
-.media-frame .thumbnail[src$=".svg"] {
-	width: 100%;
 	height: 100%;
 	object-fit: contain;
 	padding: 4px;
-	box-sizing: border-box;
+	width: 100%;
+}
+
+.thumbnail img.details-image:is([src$=".svg" i], [src*=".svg?" i]) {
+	height: auto;
+	max-height: 300px;
+	object-fit: contain;
+	width: 100%;
 }

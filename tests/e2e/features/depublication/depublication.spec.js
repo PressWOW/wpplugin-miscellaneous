@@ -4,17 +4,20 @@
  * @package
  */
 
-const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 const {
 	activateMiscellaneous,
+	expect,
 	resetMiscellaneousState,
+	savePost,
+	test,
 } = require( '../helpers' );
 
 test.describe( 'Depublication', () => {
 	test.beforeEach( async ( { requestUtils } ) => {
 		await activateMiscellaneous( requestUtils );
-		resetMiscellaneousState();
-		await requestUtils.deleteAllPosts();
+		await resetMiscellaneousState( requestUtils, {
+			delete_post_types: [ 'post' ],
+		} );
 	} );
 
 	test( 'persists the editor sidebar value and shows it in the list table', async ( {
@@ -61,9 +64,7 @@ test.describe( 'Depublication', () => {
 				)
 			)
 			.toMatch( /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/ );
-		await page.evaluate( async () => {
-			await window.wp.data.dispatch( 'core/editor' ).savePost();
-		} );
+		await savePost( page );
 
 		await expect
 			.poll( async () => {
@@ -78,7 +79,7 @@ test.describe( 'Depublication', () => {
 
 		await admin.visitAdminPage( 'edit.php' );
 		await expect( page.locator( `#post-${ post.id }` ) ).toContainText(
-			'Depublication'
+			'Depubl.'
 		);
 	} );
 } );

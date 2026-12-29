@@ -8,6 +8,7 @@
 	"category": "layout",
 	"icon": "list-view",
 	"keywords": [ "toc", "table of contents", "headings", "navigation" ],
+	"textdomain": "presswow-miscellaneous",
 	"render": "file:./table-of-contents.php",
 	"supports": {
 		"anchor": true,

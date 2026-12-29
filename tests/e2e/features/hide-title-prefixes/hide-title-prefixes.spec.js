@@ -4,17 +4,19 @@
  * @package
  */
 
-const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 const {
 	activateMiscellaneous,
+	expect,
 	resetMiscellaneousState,
+	test,
 } = require( '../helpers' );
 
 test.describe( 'Hide Title Prefixes', () => {
 	test.beforeEach( async ( { requestUtils } ) => {
 		await activateMiscellaneous( requestUtils );
-		resetMiscellaneousState();
-		await requestUtils.deleteAllPosts();
+		await resetMiscellaneousState( requestUtils, {
+			delete_post_types: [ 'post' ],
+		} );
 	} );
 
 	test( 'removes private and protected title prefixes on the frontend', async ( {

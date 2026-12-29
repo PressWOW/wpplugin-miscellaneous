@@ -1,7 +1,7 @@
 <?php
 /**
  * GENERATED FILE - DO NOT EDIT.
- * Source: scripts/templates/plugin-kernel/Feature_List_Page.miscellaneous.php.tpl
+ * Source: scripts/templates/plugin-kernel/Feature_List_Page.clean.php.tpl
  * Regenerate with: scripts/sync-plugin-kernel
  */
 /**
@@ -30,8 +30,6 @@ class Feature_List_Page {
 	 */
 	private const SECTION_ID = 'pwmisc-features';
 
-	private const SETTINGS_MIGRATION_VERSION = 1;
-
 	/**
 	 * Constructor.
 	 *
@@ -50,9 +48,7 @@ class Feature_List_Page {
 	 */
 	public function register_hooks(): void {
 		add_action( 'tool_box', array( $this, 'render_tool_box' ) );
-		add_action( 'admin_init', array( $this->feature_manager, 'migrate_autoload_policy' ), 1 );
 		add_action( 'admin_init', array( $this, 'handle_actions' ) );
-		add_action( 'admin_init', array( $this, 'maybe_migrate_settings' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 		add_action( 'wp_ajax_pwmisc_search_pages', array( $this, 'ajax_search_pages' ) );
 		add_filter( 'plugin_action_links_' . PWMISC_BASENAME, array( $this, 'add_plugin_action_links' ) );
@@ -115,24 +111,6 @@ class Feature_List_Page {
 
 		wp_safe_redirect( admin_url( 'tools.php' ) . '#' . $this->get_feature_anchor( $slug ) );
 		exit;
-	}
-
-	/**
-	 * Migrate legacy feature settings into native option arrays.
-	 *
-	 * @return void
-	 */
-	public function maybe_migrate_settings(): void {
-		$version_option = 'pwmisc_feature_settings_migrated_version';
-		if ( self::SETTINGS_MIGRATION_VERSION <= (int) get_option( $version_option, 0 ) ) {
-			return;
-		}
-
-		$this->feature_settings->maybe_migrate_all( $this->feature_manager->get_all_features() );
-		$updated = update_option( $version_option, self::SETTINGS_MIGRATION_VERSION, true );
-		if ( ! $updated ) {
-			wp_set_option_autoload( $version_option, true );
-		}
 	}
 
 	/**
@@ -242,7 +220,13 @@ class Feature_List_Page {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Redirect confirmation notice.
 		$raw_saved = $_GET['pwmisc_saved'] ?? '';
 		if ( is_string( $raw_saved ) && '1' === sanitize_key( wp_unslash( $raw_saved ) ) ) {
-			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Settings saved.', 'presswow-miscellaneous' ) . '</p></div>';
+			wp_admin_notice(
+				esc_html__( 'Settings saved.', 'presswow-miscellaneous' ),
+				array(
+					'type'        => 'success',
+					'dismissible' => true,
+				)
+			);
 		}
 		?>
 			<h2><?php esc_html_e( 'Miscellaneous Features', 'presswow-miscellaneous' ); ?></h2>
@@ -368,7 +352,7 @@ class Feature_List_Page {
 
 		check_admin_referer( 'pwmisc_save_settings_' . $slug );
 
-		$feature = $this->feature_manager->get_feature( $slug );
+		$feature = $this->feature_manager->get_feature_metadata( $slug );
 		if ( null === $feature || ! $this->feature_settings->has_settings( $feature ) ) {
 			return;
 		}

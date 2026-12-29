@@ -1,10 +1,6 @@
 /**
  * Latest YouTube Video — Gutenberg editor UI.
  *
- * Fetches the latest video ID via REST, renders a live YouTube player
- * as a direct iframe (with an overlay to prevent interaction),
- * and provides the same sidebar controls as core YouTube embeds.
- *
  * @package
  */
 
@@ -16,85 +12,63 @@ import {
 	useBlockProps,
 } from '@wordpress/block-editor';
 import {
+	Button,
+	Flex,
+	FlexBlock,
 	PanelBody,
-	TextControl,
 	Placeholder,
+	Spinner,
+	TextControl,
 	ToggleControl,
 	ToolbarButton,
-	Spinner,
-	Button,
 } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
-import { useState, useEffect, useCallback, useRef } from '@wordpress/element';
-import { SVG, Path } from '@wordpress/primitives';
+import { useState, useEffect, useRef } from '@wordpress/element';
+import {
+	caption as captionIcon,
+	caution as warningIcon,
+	video as videoIcon,
+} from '@wordpress/icons';
 import apiFetch from '@wordpress/api-fetch';
 
 import metadata from '../../../blocks/latest-youtube-video/block.json';
 
-/**
- * Caption icon — matches the one used by core/embed.
- */
-const captionIcon = (
-	<SVG viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-		<Path
-			fillRule="evenodd"
-			clipRule="evenodd"
-			d="M6 5.5h12a.5.5 0 0 1 .5.5v12a.5.5 0 0 1-.5.5H6a.5.5 0 0 1-.5-.5V6a.5.5 0 0 1 .5-.5ZM4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6Zm4 10h2v-1.5H8V16Zm5 0h-2v-1.5h2V16Zm1 0h2v-1.5h-2V16Z"
-		/>
-	</SVG>
-);
-
-/**
- * Edit component.
- *
- * @param {Object}                          props
- * @param {Object}                          props.attributes
- * @param {(...args: unknown[]) => unknown} props.setAttributes
- * @param {boolean}                         props.isSelected
- */
 function Edit( { attributes, setAttributes, isSelected } ) {
 	const { channelId, caption, allowResponsive } = attributes;
-	const [ videoId, setVideoId ] = useState( null );
-	const [ loading, setLoading ] = useState( false );
-	const [ error, setError ] = useState( null );
+	const [ state, setState ] = useState( {
+		videoId: null,
+		loading: false,
+		error: null,
+	} );
 	const [ inputValue, setInputValue ] = useState( '' );
 	const blockProps = useBlockProps();
 
-	// Caption toggle — mirrors core/embed behavior.
-	const isCaptionEmpty = ! caption || caption.length === 0;
+	const isCaptionEmpty = ! caption;
 	const [ showCaption, setShowCaption ] = useState( ! isCaptionEmpty );
 	const captionRef = useRef( null );
 
-	// Show caption when it gets content.
 	useEffect( () => {
 		if ( ! isCaptionEmpty ) {
 			setShowCaption( true );
-		}
-	}, [ isCaptionEmpty ] );
-
-	// Hide caption when deselected and empty.
-	useEffect( () => {
-		if ( ! isSelected && isCaptionEmpty ) {
+		} else if ( ! isSelected ) {
 			setShowCaption( false );
 		}
 	}, [ isSelected, isCaptionEmpty ] );
 
-	// Focus caption field when toggled on while empty.
 	useEffect( () => {
-		if ( showCaption && isCaptionEmpty && captionRef.current ) {
-			captionRef.current.focus();
+		if ( showCaption && isCaptionEmpty ) {
+			captionRef.current?.focus();
 		}
 	}, [ showCaption, isCaptionEmpty ] );
 
-	// Fetch latest video ID when channelId changes.
 	useEffect( () => {
 		if ( ! channelId ) {
-			setVideoId( null );
+			setState( { videoId: null, loading: false, error: null } );
 			return;
 		}
 
-		setLoading( true );
-		setError( null );
+		let cancelled = false;
+		setState( { videoId: null, loading: true, error: null } );
 
 		apiFetch( {
 			path: `/pwmisc/v1/youtube-latest?channel_id=${ encodeURIComponent(
@@ -102,30 +76,39 @@ function Edit( { attributes, setAttributes, isSelected } ) {
 			) }`,
 		} )
 			.then( ( data ) => {
-				setVideoId( data.videoId );
-				setLoading( false );
+				if ( ! cancelled ) {
+					setState( {
+						videoId: data.videoId,
+						loading: false,
+						error: null,
+					} );
+				}
 			} )
 			.catch( ( err ) => {
-				setError(
-					err.message ||
-						__( 'Failed to load video.', 'presswow-miscellaneous' )
-				);
-				setLoading( false );
+				if ( ! cancelled ) {
+					setState( {
+						videoId: null,
+						loading: false,
+						error:
+							err.message ||
+							__(
+								'Failed to load video.',
+								'presswow-miscellaneous'
+							),
+					} );
+				}
 			} );
+
+		return () => {
+			cancelled = true;
+		};
 	}, [ channelId ] );
 
-	const onSubmitChannelId = useCallback( () => {
-		if ( inputValue.trim() ) {
-			setAttributes( { channelId: inputValue.trim() } );
-		}
-	}, [ inputValue, setAttributes ] );
-
-	// No channel ID yet — show placeholder.
 	if ( ! channelId ) {
 		return (
 			<div { ...blockProps }>
 				<Placeholder
-					icon="video-alt3"
+					icon={ videoIcon }
 					label={ __(
 						'Latest YouTube Video',
 						'presswow-miscellaneous'
@@ -138,42 +121,44 @@ function Edit( { attributes, setAttributes, isSelected } ) {
 					<form
 						onSubmit={ ( event ) => {
 							event.preventDefault();
-							onSubmitChannelId();
+							if ( inputValue.trim() ) {
+								setAttributes( {
+									channelId: inputValue.trim(),
+								} );
+							}
 						} }
-						style={ {
-							display: 'flex',
-							alignItems: 'flex-end',
-							gap: '8px',
-							width: '100%',
-						} }
+						style={ { width: '100%' } }
 					>
-						<div style={ { flexGrow: 1 } }>
-							<TextControl
-								label={ __(
-									'Channel ID',
+						<Flex align="flex-end" gap={ 2 }>
+							<FlexBlock>
+								<TextControl
+									label={ __(
+										'Channel ID',
+										'presswow-miscellaneous'
+									) }
+									value={ inputValue }
+									onChange={ setInputValue }
+									placeholder="UCxxxxxxxxxxxxxxxxxxxxxx"
+								/>
+							</FlexBlock>
+							<Button
+								type="submit"
+								variant="primary"
+								__next40pxDefaultSize
+							>
+								{ __(
+									'Use channel',
 									'presswow-miscellaneous'
 								) }
-								value={ inputValue }
-								onChange={ setInputValue }
-								placeholder="UCxxxxxxxxxxxxxxxxxxxxxx"
-							/>
-						</div>
-						<Button
-							type="submit"
-							variant="primary"
-							__next40pxDefaultSize
-						>
-							{ __( 'Use channel', 'presswow-miscellaneous' ) }
-						</Button>
+							</Button>
+						</Flex>
 					</form>
 				</Placeholder>
 			</div>
 		);
 	}
 
-	const responsiveClasses = allowResponsive
-		? ' wp-has-aspect-ratio wp-embed-aspect-16-9'
-		: '';
+	const { videoId, loading, error } = state;
 
 	return (
 		<div { ...blockProps }>
@@ -235,27 +220,28 @@ function Edit( { attributes, setAttributes, isSelected } ) {
 			</InspectorControls>
 
 			<figure
-				className={ `wp-block-embed is-type-video is-provider-youtube wp-block-embed-youtube${ responsiveClasses }` }
+				className={ `wp-block-embed is-type-video is-provider-youtube wp-block-embed-youtube${
+					allowResponsive
+						? ' wp-has-aspect-ratio wp-embed-aspect-16-9'
+						: ''
+				}` }
 			>
 				<div
 					className="wp-block-embed__wrapper"
 					style={ { position: 'relative' } }
 				>
 					{ loading && (
-						<div
-							style={ {
-								display: 'flex',
-								justifyContent: 'center',
-								alignItems: 'center',
-								padding: '40px',
-							} }
+						<Flex
+							justify="center"
+							align="center"
+							style={ { padding: '40px' } }
 						>
 							<Spinner />
-						</div>
+						</Flex>
 					) }
 					{ error && ! loading && (
 						<Placeholder
-							icon="warning"
+							icon={ warningIcon }
 							label={ __( 'Error', 'presswow-miscellaneous' ) }
 						>
 							<p>{ error }</p>
@@ -271,25 +257,18 @@ function Edit( { attributes, setAttributes, isSelected } ) {
 								width="560"
 								height="315"
 								src={ `https://www.youtube.com/embed/${ videoId }` }
-								frameBorder="0"
 								allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
 								allowFullScreen
 								style={ {
+									border: 0,
 									width: '100%',
 									aspectRatio: '16 / 9',
 									height: 'auto',
 								} }
 							/>
-							{ /* Overlay prevents iframe interaction in editor, matching core/embed pattern. */ }
 							<div
 								className="block-library-embed__interactive-overlay"
-								style={ {
-									position: 'absolute',
-									top: 0,
-									right: 0,
-									bottom: 0,
-									left: 0,
-								} }
+								style={ { position: 'absolute', inset: 0 } }
 							/>
 						</>
 					) }
@@ -315,6 +294,7 @@ function Edit( { attributes, setAttributes, isSelected } ) {
 }
 
 registerBlockType( metadata.name, {
+	icon: videoIcon,
 	edit: Edit,
 	save: () => null,
 } );

@@ -2,9 +2,8 @@
 /**
  * Cron handler for post depublication.
  *
- * Uses a recurring cron event that runs every minute to check for posts
- * whose depublication date has passed, instead of per-post single events
- * (which are unreliable due to WordPress duplicate event prevention).
+ * Uses an on-demand 1-minute recurring cron event while published or scheduled
+ * posts have depublication dates, unscheduling automatically when none remain.
  *
  * @package PressWOW\Miscellaneous\Features\Depublication
  */
@@ -40,20 +39,10 @@ class Cron_Handler {
 	 */
 	public function register_hooks(): void {
 		// phpcs:ignore WordPress.WP.CronInterval.CronSchedulesInterval -- Depublication needs minute-level precision for scheduled content changes.
-		add_filter( 'cron_schedules', array( $this, 'add_cron_schedule' ) );
+		add_filter( 'cron_schedules', array( self::class, 'register_schedule' ) );
 		add_action( self::HOOK, array( $this, 'process_depublications' ) );
 		add_action( 'transition_post_status', array( $this, 'handle_post_status_transition' ), 10, 3 );
-		add_action( 'update_option_pwmisc_active_features', array( $this, 'handle_deactivation' ), 10, 2 );
-	}
-
-	/**
-	 * Add a one-minute cron schedule.
-	 *
-	 * @param mixed $schedules Existing schedules.
-	 * @return array<string, array<string, mixed>> Modified schedules.
-	 */
-	public function add_cron_schedule( mixed $schedules ): array {
-		return self::register_schedule( $schedules );
+		add_action( 'pwmisc_feature_deactivated', array( $this, 'handle_deactivation' ) );
 	}
 
 	/**
@@ -74,19 +63,6 @@ class Cron_Handler {
 		}
 
 		return $schedules;
-	}
-
-	/**
-	 * Ensure the recurring cron event is scheduled.
-	 *
-	 * @return void
-	 */
-	public function ensure_scheduled(): void {
-		self::ensure_schedule_registered();
-
-		if ( ! wp_next_scheduled( self::HOOK ) ) {
-			wp_schedule_event( time(), self::SCHEDULE, self::HOOK );
-		}
 	}
 
 	/**
@@ -118,62 +94,33 @@ class Cron_Handler {
 	/**
 	 * Unschedule the depublication cron hook when the feature is deactivated.
 	 *
-	 * @param mixed $old_value Previous active features list.
-	 * @param mixed $new_value Updated active features list.
+	 * @param mixed $slug Deactivated feature slug.
 	 * @return void
 	 */
-	public function handle_deactivation( mixed $old_value, mixed $new_value = array() ): void {
-		if ( ! is_array( $old_value ) || ! is_array( $new_value ) ) {
-			return;
+	public function handle_deactivation( mixed $slug ): void {
+		if ( self::FEATURE_SLUG === $slug ) {
+			wp_unschedule_hook( self::HOOK );
 		}
-
-		if ( ! in_array( self::FEATURE_SLUG, $old_value, true ) || in_array( self::FEATURE_SLUG, $new_value, true ) ) {
-			return;
-		}
-
-		wp_unschedule_hook( self::HOOK );
 	}
 
 	/**
 	 * Process all posts due for depublication.
 	 *
-	 * Queries posts with a depublication date in the past and transitions them.
-	 *
 	 * @return void
 	 */
 	public function process_depublications(): void {
-		$post_types = Meta_Handler::get_supported_post_types();
-
-		if ( empty( $post_types ) ) {
-			wp_unschedule_hook( self::HOOK );
-			return;
-		}
-
-		$now = current_time( 'Y-m-d\TH:i:s' );
-
-		$query = new \WP_Query(
+		$due_ids = self::query_post_ids(
 			array(
-				'post_type'              => $post_types,
-				'post_status'            => array( 'publish', 'future' ),
-				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Cron worker queries due scheduled depublications in bounded batches.
-				'meta_query'             => array(
-					array(
-						'key'     => Meta_Handler::META_KEY,
-						'value'   => array( '0000-01-01T00:00:00', $now ),
-						'compare' => 'BETWEEN',
-						'type'    => 'CHAR',
-					),
-				),
-				'posts_per_page'         => 50,
-				'no_found_rows'          => true,
-				'fields'                 => 'ids',
-				'update_post_meta_cache' => false,
-				'update_post_term_cache' => false,
-			)
+				'key'     => Meta_Handler::META_KEY,
+				'value'   => array( '0000-01-01T00:00:00', current_time( 'Y-m-d\TH:i:s' ) ),
+				'compare' => 'BETWEEN',
+				'type'    => 'CHAR',
+			),
+			50
 		);
 
-		foreach ( $query->posts as $post_id ) {
-			self::execute_depublish( (int) $post_id );
+		foreach ( $due_ids as $post_id ) {
+			self::execute_depublish( $post_id );
 		}
 
 		self::maybe_unschedule();
@@ -184,7 +131,6 @@ class Cron_Handler {
 	 *
 	 * @param int    $post_id The post ID.
 	 * @param string $date    The depublication date.
-	 *
 	 * @return void
 	 */
 	public static function schedule( int $post_id, string $date ): void {
@@ -193,12 +139,17 @@ class Cron_Handler {
 			return;
 		}
 
-		$status = get_post_status( $post_id );
-		if ( ! in_array( $status, array( 'publish', 'future' ), true ) ) {
+		if ( ! in_array( get_post_status( $post_id ), array( 'publish', 'future' ), true ) ) {
 			return;
 		}
 
-		self::ensure_schedule_registered();
+		if ( ! isset( wp_get_schedules()[ self::SCHEDULE ] ) ) {
+			$callback = array( self::class, 'register_schedule' );
+			if ( false === has_filter( 'cron_schedules', $callback ) ) {
+				// phpcs:ignore WordPress.WP.CronInterval.ChangeDetected -- Uses static register_schedule() which defines the 60s interval above.
+				add_filter( 'cron_schedules', $callback );
+			}
+		}
 
 		if ( ! wp_next_scheduled( self::HOOK ) ) {
 			wp_schedule_event( time(), self::SCHEDULE, self::HOOK );
@@ -209,7 +160,6 @@ class Cron_Handler {
 	 * Clear scheduled depublication cron if no active posts still need it.
 	 *
 	 * @param int $post_id The post ID.
-	 *
 	 * @return void
 	 */
 	public static function clear( int $post_id ): void {
@@ -223,24 +173,36 @@ class Cron_Handler {
 	 * @return bool
 	 */
 	public static function has_scheduled_depublications(): bool {
+		return array() !== self::query_post_ids(
+			array(
+				'key'     => Meta_Handler::META_KEY,
+				'value'   => '',
+				'compare' => '!=',
+			),
+			1
+		);
+	}
+
+	/**
+	 * Query published/scheduled post IDs matching a depublication meta clause.
+	 *
+	 * @param array<string, mixed> $meta_clause Meta query clause.
+	 * @param int                  $limit       Maximum rows to fetch.
+	 * @return array<int, int>
+	 */
+	private static function query_post_ids( array $meta_clause, int $limit ): array {
 		$post_types = Meta_Handler::get_supported_post_types();
-		if ( empty( $post_types ) ) {
-			return false;
+		if ( array() === $post_types ) {
+			return array();
 		}
 
 		$query = new \WP_Query(
 			array(
 				'post_type'              => $post_types,
 				'post_status'            => array( 'publish', 'future' ),
-				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Checks existence of at least one pending depublication to manage on-demand cron.
-				'meta_query'             => array(
-					array(
-						'key'     => Meta_Handler::META_KEY,
-						'value'   => '',
-						'compare' => '!=',
-					),
-				),
-				'posts_per_page'         => 1,
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Bounded on-demand depublication cron query.
+				'meta_query'             => array( $meta_clause ),
+				'posts_per_page'         => $limit,
 				'no_found_rows'          => true,
 				'fields'                 => 'ids',
 				'update_post_meta_cache' => false,
@@ -248,7 +210,7 @@ class Cron_Handler {
 			)
 		);
 
-		return ! empty( $query->posts );
+		return array_map( 'intval', $query->posts );
 	}
 
 	/**
@@ -263,41 +225,20 @@ class Cron_Handler {
 	}
 
 	/**
-	 * Ensure the custom one-minute cron schedule is available before scheduling.
-	 *
-	 * @return void
-	 */
-	private static function ensure_schedule_registered(): void {
-		$schedules = wp_get_schedules();
-		if ( isset( $schedules[ self::SCHEDULE ] ) ) {
-			return;
-		}
-
-		$callback = array( self::class, 'register_schedule' );
-		if ( false === has_filter( 'cron_schedules', $callback ) ) {
-			// phpcs:ignore WordPress.WP.CronInterval.ChangeDetected -- Uses static register_schedule() which defines the 60s interval above.
-			add_filter( 'cron_schedules', $callback );
-		}
-	}
-
-	/**
 	 * Execute depublication for a post.
 	 *
 	 * @param int $post_id The post ID.
-	 *
 	 * @return void
 	 */
 	private static function execute_depublish( int $post_id ): void {
 		$post = get_post( $post_id );
-
-		if ( ! $post instanceof \WP_Post || ( 'publish' !== $post->post_status && 'future' !== $post->post_status ) ) {
+		if ( ! $post instanceof \WP_Post || ! in_array( $post->post_status, array( 'publish', 'future' ), true ) ) {
 			return;
 		}
 
 		$statuses      = get_post_stati( array( 'internal' => false ) );
 		$target_status = isset( $statuses['pending'] ) ? 'pending' : 'draft';
-
-		$result = wp_update_post(
+		$result        = wp_update_post(
 			array(
 				'ID'          => $post_id,
 				'post_status' => $target_status,
@@ -310,7 +251,6 @@ class Cron_Handler {
 		}
 
 		delete_post_meta( $post_id, Meta_Handler::META_KEY );
-
 		do_action( 'pwmisc_post_depublished', $post_id, $target_status );
 	}
 }

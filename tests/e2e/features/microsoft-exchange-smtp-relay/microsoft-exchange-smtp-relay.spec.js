@@ -4,22 +4,24 @@
  * @package
  */
 
-const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 const {
 	activateMiscellaneous,
+	expect,
 	resetMiscellaneousState,
 	setFeatureSettings,
+	test,
 } = require( '../helpers' );
 
 test.describe( 'SMTP Relay', () => {
 	test.beforeEach( async ( { requestUtils } ) => {
 		await activateMiscellaneous( requestUtils );
-		resetMiscellaneousState();
+		await resetMiscellaneousState( requestUtils );
 	} );
 
-	test( 'saves settings and shows the email log admin page', async ( {
+	test( 'saves settings, queues a real wp_mail message, and renders its log detail view', async ( {
 		page,
 		admin,
+		requestUtils,
 	} ) => {
 		await setFeatureSettings(
 			page,
@@ -52,14 +54,41 @@ test.describe( 'SMTP Relay', () => {
 			page.locator( '#pwmisc_exchange_smtp_port' )
 		).toHaveValue( '2525' );
 
+		// Trigger a real wp_mail() through the live phpmailer_init -> Queue_PHPMailer pipeline.
+		const mailResponse = await requestUtils.rest( {
+			method: 'POST',
+			path: '/pwmisc-test/v1/smtp/send-test-mail',
+			data: {
+				to: 'recipient@example.org',
+				subject: 'PressWOW E2E Queued Mail',
+				message: 'Unique queued email body marker 94821.',
+			},
+		} );
+		expect( mailResponse ).toEqual( { sent: true, error: '' } );
+
 		await admin.visitAdminPage(
 			'tools.php?page=pwmisc-smtp-relay-email-log'
 		);
 		await expect(
 			page.getByRole( 'heading', { name: 'SMTP Relay Email Log' } )
 		).toBeVisible();
-		await expect( page.locator( 'body' ) ).toContainText(
-			'No email logs found yet.'
+
+		const row = page
+			.locator( 'table.wp-list-table tbody tr' )
+			.filter( { hasText: 'PressWOW E2E Queued Mail' } );
+		await expect( row ).toContainText( 'recipient@example.org' );
+		await expect( row ).toContainText( /queued/i );
+
+		// Open the nonce-protected detail view and verify metadata, settings, and body render.
+		await row.locator( 'a[href*="email_log_id="]' ).first().click();
+		await expect( page ).toHaveURL( /email_log_id=\d+/ );
+		const body = page.locator( 'body' );
+		await expect( body ).toContainText( 'PressWOW E2E Queued Mail' );
+		await expect( body ).toContainText( 'recipient@example.org' );
+		await expect( body ).toContainText( 'no-reply@example.com' );
+		await expect( body ).toContainText( 'smtp.example.org' );
+		await expect( page.locator( 'textarea' ) ).toHaveValue(
+			/Unique queued email body marker 94821\./
 		);
 	} );
 } );

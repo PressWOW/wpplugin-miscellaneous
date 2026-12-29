@@ -45,7 +45,7 @@ class Email_Log_Post_Type {
 	 * @param int $retention_days Number of days to keep logs.
 	 */
 	public function __construct(
-		private int $retention_days,
+		private int $retention_days = 14,
 	) {}
 
 	/**
@@ -66,29 +66,21 @@ class Email_Log_Post_Type {
 		register_post_type(
 			self::POST_TYPE,
 			array(
-				'labels'              => array(
+				'labels'           => array(
 					'name'          => __( 'Email Logs', 'presswow-miscellaneous' ),
 					'singular_name' => __( 'Email Log', 'presswow-miscellaneous' ),
 				),
-				'description'         => __( 'Private queued email delivery logs.', 'presswow-miscellaneous' ),
-				'public'              => false,
-				'hierarchical'        => false,
-				'publicly_queryable'  => false,
-				'exclude_from_search' => true,
-				'show_ui'             => false,
-				'show_in_menu'        => false,
-				'show_in_admin_bar'   => false,
-				'show_in_nav_menus'   => false,
-				'show_in_rest'        => false,
-				'query_var'           => false,
-				'rewrite'             => false,
-				'capability_type'     => 'post',
-				'map_meta_cap'        => true,
-				'supports'            => array( 'title', 'editor' ),
-				'taxonomies'          => array(),
-				'has_archive'         => false,
-				'can_export'          => false,
-				'delete_with_user'    => false,
+				'description'      => __( 'Private queued email delivery logs.', 'presswow-miscellaneous' ),
+				'public'           => false,
+				'show_ui'          => false,
+				'show_in_rest'     => false,
+				'rewrite'          => false,
+				'query_var'        => false,
+				'capability_type'  => 'post',
+				'map_meta_cap'     => true,
+				'supports'         => array( 'title', 'editor' ),
+				'can_export'       => false,
+				'delete_with_user' => false,
 			)
 		);
 	}
@@ -100,11 +92,8 @@ class Email_Log_Post_Type {
 	 * @return int Post ID, or 0 on failure.
 	 */
 	public function create_log( array $data ): int {
-		$subject = sanitize_text_field( (string) ( $data['subject'] ?? '' ) );
-		if ( '' === $subject ) {
-			$subject = __( '(no subject)', 'presswow-miscellaneous' );
-		}
-
+		$subject     = sanitize_text_field( (string) ( $data['subject'] ?? '' ) );
+		$subject     = '' !== $subject ? $subject : __( '(no subject)', 'presswow-miscellaneous' );
 		$kses_active = false !== has_filter( 'content_save_pre', 'wp_filter_post_kses' )
 		|| false !== has_filter( 'content_filtered_save_pre', 'wp_filter_post_kses' );
 
@@ -178,9 +167,7 @@ class Email_Log_Post_Type {
 		if ( 'sent' === $status ) {
 			$this->update_meta( $post_id, 'sent_at', current_time( 'mysql', true ) );
 			$this->update_meta( $post_id, 'failed_at', '' );
-		}
-
-		if ( 'failed' === $status ) {
+		} elseif ( 'failed' === $status ) {
 			$this->update_meta( $post_id, 'failed_at', current_time( 'mysql', true ) );
 		}
 	}
@@ -201,14 +188,13 @@ class Email_Log_Post_Type {
 	/**
 	 * Get a stored meta value.
 	 *
-	 * @param int    $post_id Email log post ID.
-	 * @param string $key     Logical meta key without prefix.
+	 * @param int    $post_id       Email log post ID.
+	 * @param string $key           Logical meta key without prefix.
 	 * @param mixed  $default_value Default value.
 	 * @return mixed
 	 */
 	public function get_meta( int $post_id, string $key, mixed $default_value = null ): mixed {
 		$value = get_post_meta( $post_id, self::META_PREFIX . $key, true );
-
 		if ( '' === $value ) {
 			return $default_value;
 		}
@@ -302,7 +288,6 @@ class Email_Log_Post_Type {
 
 			$batch_count      = count( $query->posts );
 			$deleted_in_batch = 0;
-
 			foreach ( $query->posts as $post_id ) {
 				if ( wp_delete_post( (int) $post_id, true ) instanceof \WP_Post ) {
 					++$deleted_in_batch;

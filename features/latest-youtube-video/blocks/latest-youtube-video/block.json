@@ -7,6 +7,7 @@
 	"category": "embed",
 	"icon": "video-alt3",
 	"keywords": [ "youtube", "video", "channel", "latest", "embed" ],
+	"textdomain": "presswow-miscellaneous",
 	"editorScript": "file:../../build/editor/index.js",
 	"render": "file:./latest-youtube-video.php",
 	"attributes": {

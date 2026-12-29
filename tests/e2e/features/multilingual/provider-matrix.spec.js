@@ -1,16 +1,14 @@
 /**
- * Shared real-provider behavior matrix for multilingual features.
- *
- * This file runs unchanged with exactly one provider installed and active.
+ * Real-provider multilingual behavior matrix against PressWOW Multi-Language.
  *
  * @package
  */
 
-const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 const {
 	activateMiscellaneous,
+	expect,
 	resetMiscellaneousState,
-	wpEval,
+	test,
 } = require( '../helpers' );
 const {
 	PROVIDER,
@@ -25,22 +23,28 @@ const {
 
 const RUN_ID = `${ PROVIDER }-${ Date.now() }`;
 
-async function getPost( requestUtils, postType, postId ) {
-	return requestUtils.rest( {
-		path: `/wp/v2/${ postType }/${ postId }`,
-	} );
-}
-
 test.describe.serial( `Multilingual behavior matrix: ${ PROVIDER }`, () => {
 	test.beforeAll( async ( { requestUtils } ) => {
 		await activateMiscellaneous( requestUtils );
-		resetMiscellaneousState();
+		await resetMiscellaneousState( requestUtils );
 		await setupProvider( requestUtils );
-		wpEval( 'flush_rewrite_rules( false );' );
+		await resetMiscellaneousState( requestUtils, {
+			flush_rewrite_rules: true,
+		} );
 	} );
 
-	test.beforeEach( () => {
-		resetMiscellaneousState();
+	test.beforeEach( async ( { requestUtils } ) => {
+		await resetMiscellaneousState( requestUtils, {
+			delete_post_types: [ 'post', 'page', 'pwmisc_reuse_block' ],
+		} );
+		for ( const postType of [
+			'post',
+			'page',
+			'pwmisc_popup',
+			'pwmisc_reuse_block',
+		] ) {
+			await setPostTypeMode( requestUtils, postType, 'linked' );
+		}
 	} );
 
 	test( 'Clone Post keeps language without joining the source translation group', async ( {
@@ -62,6 +66,7 @@ test.describe.serial( `Multilingual behavior matrix: ${ PROVIDER }`, () => {
 		const sourceRow = page.locator( `#post-${ source.id }` );
 		await sourceRow.hover();
 		await sourceRow.locator( '.pwmisc_clone a' ).click();
+		await expect( page.locator( '.notice-success' ) ).toBeVisible();
 
 		const copies = await requestUtils.rest( {
 			path: '/wp/v2/posts',
@@ -98,12 +103,16 @@ test.describe.serial( `Multilingual behavior matrix: ${ PROVIDER }`, () => {
 			content: '<p>German 404 matrix marker.</p>',
 		} );
 		await linkTranslations( requestUtils, source.id, target.id );
-		wpEval(
-			`update_option( 'pwmisc_feature_custom_404_page_settings', array( 'pwmisc_custom_404_page_id' => ${ source.id } ), false );`
-		);
+		await resetMiscellaneousState( requestUtils, {
+			preserve_posts: true,
+			options: {
+				pwmisc_feature_custom_404_page_settings: {
+					pwmisc_custom_404_page_id: source.id,
+				},
+			},
+		} );
 
 		const response = await page.goto( '/de/matrix-missing-page/' );
-
 		expect( response.status() ).toBe( 404 );
 		await expect( page.locator( 'body' ) ).toContainText(
 			'German 404 matrix marker.'
@@ -115,9 +124,14 @@ test.describe.serial( `Multilingual behavior matrix: ${ PROVIDER }`, () => {
 			content: '<p>Source-only 404 matrix marker.</p>',
 		} );
 		await assignLanguage( requestUtils, fallback.id, 'en' );
-		wpEval(
-			`update_option( 'pwmisc_feature_custom_404_page_settings', array( 'pwmisc_custom_404_page_id' => ${ fallback.id } ), false );`
-		);
+		await resetMiscellaneousState( requestUtils, {
+			preserve_posts: true,
+			options: {
+				pwmisc_feature_custom_404_page_settings: {
+					pwmisc_custom_404_page_id: fallback.id,
+				},
+			},
+		} );
 
 		const fallbackResponse = await page.goto(
 			'/de/matrix-missing-fallback/'
@@ -205,7 +219,7 @@ test.describe.serial( `Multilingual behavior matrix: ${ PROVIDER }`, () => {
 				_pwmisc_popup_time_delay: 0,
 				_pwmisc_popup_show_on: 'specific_pages',
 				_pwmisc_popup_specific_pages: [ landingSource.id ],
-				_pwmisc_popup_frequency: 'always',
+				_pwmisc_popup_frequency: 'every_visit',
 			},
 		} );
 		const source = await requestUtils.rest( {
@@ -241,77 +255,51 @@ test.describe.serial( `Multilingual behavior matrix: ${ PROVIDER }`, () => {
 		).toHaveCount( 0 );
 	} );
 
-	test( 'Translation URL resolves the exact linked translation', async ( {
-		page,
-		requestUtils,
-	} ) => {
-		const source = await requestUtils.createPost( {
-			title: 'Matrix URL English',
-			status: 'publish',
-			content:
-				'<a id="matrix-translation-link" href="//translation-url-de">Deutsch</a>' +
-				'<a id="matrix-language-home-link" href="//translation-url-fr">Français</a>',
-		} );
-		const target = await requestUtils.createPost( {
-			title: 'Matrix URL German',
-			status: 'publish',
-		} );
-		await linkTranslations( requestUtils, source.id, target.id );
-		const localizedSource = await getPost(
-			requestUtils,
-			'posts',
-			source.id
-		);
-		const targetUrl = await exactPostUrl( requestUtils, target.id, 'de' );
-
-		await page.goto( localizedSource.link );
-		await expect(
-			page.locator( '#matrix-translation-link' )
-		).toHaveAttribute( 'href', targetUrl );
-		await expect(
-			page.locator( '#matrix-language-home-link' )
-		).toHaveAttribute( 'href', /\/fr\/$/ );
-	} );
-
 	test( 'Tab Away writes and reads the provider-language option value', async ( {
 		page,
-		admin,
 		requestUtils,
 	} ) => {
-		await writeTabAwayMessages( page, admin, requestUtils );
-		const post = await requestUtils.createPost( {
-			title: 'Matrix tab-away host',
+		await writeTabAwayMessages( requestUtils );
+		const enPost = await requestUtils.createPost( {
+			title: 'Matrix tab-away host EN',
 			status: 'publish',
 		} );
-		await assignLanguage( requestUtils, post.id, 'de' );
-		const localizedPostUrl = await exactPostUrl(
-			requestUtils,
-			post.id,
-			'de'
-		);
-
-		await page.goto( localizedPostUrl );
-		await page.evaluate( () => {
-			Object.defineProperty( document, 'hidden', {
-				value: true,
-				configurable: true,
-			} );
-			document.dispatchEvent( new Event( 'visibilitychange' ) );
+		const dePost = await requestUtils.createPost( {
+			title: 'Matrix tab-away host DE',
+			status: 'publish',
 		} );
+		await linkTranslations( requestUtils, enPost.id, dePost.id );
+
+		const triggerTabAway = async ( url ) => {
+			await page.goto( url );
+			await page.evaluate( () => {
+				Object.defineProperty( document, 'hidden', {
+					value: true,
+					configurable: true,
+				} );
+				document.dispatchEvent( new Event( 'visibilitychange' ) );
+			} );
+		};
+
+		await triggerTabAway(
+			await exactPostUrl( requestUtils, dePost.id, 'de' )
+		);
 		await expect
 			.poll( () => page.title() )
 			.toContain( 'German tab-away matrix marker' );
+
+		await triggerTabAway(
+			await exactPostUrl( requestUtils, enPost.id, 'en' )
+		);
+		await expect
+			.poll( () => page.title() )
+			.toContain( 'English tab-away matrix marker' );
 	} );
 
-	test( 'PressWOW integrated records project Custom 404, Reusable Blocks, Popup, and Translation URL', async ( {
+	test( 'PressWOW integrated records project Custom 404, Reusable Blocks, and Popup', async ( {
 		page,
 		requestUtils,
 	} ) => {
-		test.skip(
-			PROVIDER !== 'presswow-multilanguage',
-			'Polylang has linked objects only; integrated one-record projection is N/A.'
-		);
-
 		for ( const postType of [
 			'post',
 			'page',
@@ -337,8 +325,8 @@ test.describe.serial( `Multilingual behavior matrix: ${ PROVIDER }`, () => {
 			slug: 'matrix-integrated-page',
 			status: 'publish',
 			content:
-				`[de]<p>German integrated page marker.</p><!-- wp:pwmisc/reusable-block {"ref":${ reusable.id }} /--><a id="matrix-integrated-url" href="//translation-url-de">Deutsch</a>[/de]` +
-				`[en]<p>English integrated page marker.</p><!-- wp:pwmisc/reusable-block {"ref":${ reusable.id }} /--><a id="matrix-integrated-url" href="//translation-url-de">Deutsch</a>[/en]`,
+				`[de]<p>German integrated page marker.</p><!-- wp:pwmisc/reusable-block {"ref":${ reusable.id }} /-->[/de]` +
+				`[en]<p>English integrated page marker.</p><!-- wp:pwmisc/reusable-block {"ref":${ reusable.id }} /-->[/en]`,
 		} );
 		const popup = await requestUtils.rest( {
 			method: 'POST',
@@ -354,13 +342,18 @@ test.describe.serial( `Multilingual behavior matrix: ${ PROVIDER }`, () => {
 					_pwmisc_popup_time_delay: 0,
 					_pwmisc_popup_show_on: 'specific_pages',
 					_pwmisc_popup_specific_pages: [ host.id ],
-					_pwmisc_popup_frequency: 'always',
+					_pwmisc_popup_frequency: 'every_visit',
 				},
 			},
 		} );
-		wpEval(
-			`update_option( 'pwmisc_feature_custom_404_page_settings', array( 'pwmisc_custom_404_page_id' => ${ host.id } ), false );`
-		);
+		await resetMiscellaneousState( requestUtils, {
+			preserve_posts: true,
+			options: {
+				pwmisc_feature_custom_404_page_settings: {
+					pwmisc_custom_404_page_id: host.id,
+				},
+			},
+		} );
 
 		const picker = await requestUtils.rest( {
 			path: `/pwmisc/v1/reusable-blocks?post=${ host.id }`,
@@ -378,9 +371,6 @@ test.describe.serial( `Multilingual behavior matrix: ${ PROVIDER }`, () => {
 		await expect(
 			page.locator( `.pwmisc-popup[data-popup-id="${ popup.id }"]` )
 		).toContainText( 'German integrated popup marker.' );
-		await expect(
-			page.locator( '#matrix-integrated-url' )
-		).toHaveAttribute( 'href', exactUrl );
 
 		const response = await page.goto( '/de/matrix-integrated-missing/' );
 		expect( response.status() ).toBe( 404 );

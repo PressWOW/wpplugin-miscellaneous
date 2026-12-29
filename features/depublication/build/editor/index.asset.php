@@ -4,9 +4,10 @@
 		'wp-components',
 		'wp-core-data',
 		'wp-data',
+		'wp-date',
 		'wp-editor',
 		'wp-i18n',
 		'wp-plugins'
 	),
-	'version' => 'cf121a4ff1da6015619d'
+	'version' => 'b84dc03b16ad7f913a76'
 );

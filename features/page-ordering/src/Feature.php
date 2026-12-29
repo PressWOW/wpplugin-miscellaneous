@@ -2,8 +2,7 @@
 /**
  * Page Ordering feature.
  *
- * Drag-and-drop ordering for pages and other hierarchical post types.
- * Ported from Simple Page Ordering v2.7.4.
+ * Drag-and-drop and button ordering for pages and post types with page-attributes.
  *
  * @package PressWOW\Miscellaneous\Features\PageOrdering
  */
@@ -15,13 +14,17 @@ namespace PressWOW\Miscellaneous\Features\PageOrdering;
 use PressWOW\Miscellaneous\Contracts\Admin_Feature_Interface;
 use PressWOW\Miscellaneous\Contracts\Feature_Interface;
 use stdClass;
-use WP_Error;
 use WP_Query;
 
 /**
  * Page Ordering feature implementation.
  */
 class Feature implements Feature_Interface, Admin_Feature_Interface {
+
+	/**
+	 * Number of sibling posts reordered per AJAX batch.
+	 */
+	private const BATCH_LIMIT = 50;
 
 	/**
 	 * Register WordPress hooks (admin-only feature).
@@ -47,18 +50,7 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 */
 	public function load_edit_screen(): void {
 		$screen = get_current_screen();
-
-		if ( ! $screen ) {
-			return;
-		}
-
-		$post_type = $screen->post_type;
-
-		if ( ! $this->is_post_type_sortable( $post_type ) ) {
-			return;
-		}
-
-		if ( ! $this->check_edit_others_caps( $post_type ) ) {
+		if ( null === $screen || ! $this->is_post_type_sortable( $screen->post_type ) || ! $this->check_edit_others_caps( $screen->post_type ) ) {
 			return;
 		}
 
@@ -68,17 +60,13 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	}
 
 	/**
-	 * Check if a post type is sortable.
+	 * Check if a post type supports ordering.
 	 *
 	 * @param string $post_type Post type name.
 	 * @return bool
 	 */
 	private function is_post_type_sortable( string $post_type ): bool {
-		$sortable = post_type_supports( $post_type, 'page-attributes' )
-		|| is_post_type_hierarchical( $post_type );
-
-		/** This filter is documented in Simple Page Ordering. */
-		return (bool) apply_filters( 'simple_page_ordering_is_sortable', $sortable, $post_type );
+		return post_type_supports( $post_type, 'page-attributes' ) || is_post_type_hierarchical( $post_type );
 	}
 
 	/**
@@ -89,15 +77,13 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 */
 	private function check_edit_others_caps( string $post_type ): bool {
 		$post_type_object = get_post_type_object( $post_type );
-		$edit_others_cap  = empty( $post_type_object )
-		? 'edit_others_' . $post_type . 's'
-		: $post_type_object->cap->edit_others_posts;
+		$edit_others_cap  = $post_type_object ? $post_type_object->cap->edit_others_posts : 'edit_others_' . $post_type . 's';
 
-		return (bool) apply_filters( 'simple_page_ordering_edit_rights', current_user_can( $edit_others_cap ), $post_type );
+		return current_user_can( $edit_others_cap );
 	}
 
 	/**
-	 * Add "Sort by Order" link to the views.
+	 * Add "Sort by Order" link to the list table views.
 	 *
 	 * @param mixed $views Available list table views.
 	 * @return mixed
@@ -107,16 +93,16 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 			return $views;
 		}
 
-		$class        = ( 'menu_order title' === get_query_var( 'orderby' ) ) ? 'current' : '';
+		$class        = 'menu_order title' === get_query_var( 'orderby' ) ? 'current' : '';
 		$query_string = remove_query_arg( array( 'orderby', 'order' ) );
+		$post_type    = get_post_type();
 
-		$post_type = get_post_type();
 		if ( ! is_string( $post_type ) || ! is_post_type_hierarchical( $post_type ) ) {
 			$query_string = add_query_arg(
 				array(
 					'orderby' => 'menu_order title',
 					'order'   => 'asc',
-					'id'      => 'simple-page-ordering',
+					'id'      => 'pwmisc-page-ordering',
 				),
 				$query_string
 			);
@@ -139,19 +125,15 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 * @return void
 	 */
 	public function filter_query( mixed $query ): void {
-		if ( ! $query instanceof \WP_Query || ! $query->is_main_query() ) {
+		if ( ! $query instanceof WP_Query || ! $query->is_main_query() ) {
 			return;
 		}
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$raw_id      = $_GET['id'] ?? '';
-		$is_ordering = is_string( $raw_id ) && 'simple-page-ordering' === sanitize_key( wp_unslash( $raw_id ) );
-
-		if ( ! $is_ordering ) {
-			return;
+		$raw_id = $_GET['id'] ?? '';
+		if ( is_string( $raw_id ) && 'pwmisc-page-ordering' === sanitize_key( wp_unslash( $raw_id ) ) ) {
+			$query->set( 'posts_per_page', -1 );
 		}
-
-		$query->set( 'posts_per_page', -1 );
 	}
 
 	/**
@@ -160,10 +142,9 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 * @return void
 	 */
 	public function conditionally_load_assets(): void {
-		$orderby = get_query_var( 'orderby' );
-
+		$orderby       = get_query_var( 'orderby' );
 		$is_menu_order = ( is_string( $orderby ) && str_starts_with( $orderby, 'menu_order' ) )
-		|| ( isset( $orderby['menu_order'] ) && 'ASC' === $orderby['menu_order'] );
+		|| ( is_array( $orderby ) && 'ASC' === ( $orderby['menu_order'] ?? '' ) );
 
 		if ( ! $is_menu_order ) {
 			return;
@@ -174,7 +155,7 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 		wp_enqueue_script(
 			'pwmisc-page-ordering',
 			$feature_url . 'assets/js/page-ordering.js',
-			array( 'jquery-ui-sortable', 'wp-html-entities' ),
+			array(),
 			PWMISC_VERSION,
 			array(
 				'in_footer' => true,
@@ -222,43 +203,28 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 
 		$raw_nonce = $_POST['_wpnonce'] ?? '';
 		$nonce     = is_string( $raw_nonce ) ? sanitize_key( wp_unslash( $raw_nonce ) ) : '';
-
 		if ( '' === $nonce || ! wp_verify_nonce( $nonce, 'pwmisc-page-ordering-nonce' ) ) {
 			wp_die( '-1' );
 		}
 
-		$post_id          = (int) $_POST['id'];
-		$previd           = empty( $_POST['previd'] ) || ! is_scalar( $_POST['previd'] ) ? false : (int) $_POST['previd'];
-		$nextid           = empty( $_POST['nextid'] ) || ! is_scalar( $_POST['nextid'] ) ? false : (int) $_POST['nextid'];
-		$start            = empty( $_POST['start'] ) || ! is_scalar( $_POST['start'] ) ? 1 : (int) $_POST['start'];
-		$raw_excluded     = $_POST['excluded'] ?? '';
-		$decoded_excluded = ! is_string( $raw_excluded ) || '' === $raw_excluded
-		? array( $post_id )
-		: json_decode( sanitize_text_field( wp_unslash( $raw_excluded ) ) );
-		$excluded         = array_values(
-			array_filter(
-				array_map( 'intval', is_array( $decoded_excluded ) ? $decoded_excluded : array() ),
-				static fn( int $id ): bool => 0 !== $id
-			)
-		);
+		$post_id      = (int) $_POST['id'];
+		$previd       = empty( $_POST['previd'] ) || ! is_scalar( $_POST['previd'] ) ? false : (int) $_POST['previd'];
+		$nextid       = empty( $_POST['nextid'] ) || ! is_scalar( $_POST['nextid'] ) ? false : (int) $_POST['nextid'];
+		$start        = empty( $_POST['start'] ) || ! is_scalar( $_POST['start'] ) ? 1 : (int) $_POST['start'];
+		$raw_excluded = $_POST['excluded'] ?? '';
+		$decoded      = is_string( $raw_excluded ) && '' !== $raw_excluded
+		? json_decode( sanitize_text_field( wp_unslash( $raw_excluded ) ) )
+		: array( $post_id );
+		$excluded     = array_values( array_filter( array_map( 'intval', is_array( $decoded ) ? $decoded : array() ) ) );
 
 		$post = get_post( $post_id );
-		if ( ! $post ) {
+		if ( ! $post instanceof \WP_Post || ! $this->check_edit_others_caps( $post->post_type ) ) {
 			wp_die( '-1' );
 		}
 
-		if ( ! $this->check_edit_others_caps( $post->post_type ) ) {
-			wp_die( '-1' );
-		}
+		$result = $this->page_ordering( $post, $previd, $nextid, $start, $excluded );
 
-		$result = $this->page_ordering( $post_id, $previd, $nextid, $start, $excluded );
-
-		if ( is_wp_error( $result ) ) {
-			wp_die( '-1' );
-		}
-
-		// The 'children' string must be sent as-is (not JSON-encoded)
-		// because the JavaScript checks for the bare string.
+		// The 'children' string must be sent bare so JS triggers a hierarchy reload.
 		if ( 'children' === $result ) {
 			wp_die( 'children' );
 		}
@@ -269,114 +235,93 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	/**
 	 * Core page ordering algorithm.
 	 *
-	 * Determines the correct parent and menu_order for the moved post,
-	 * then updates all affected siblings. Handles pagination for large
-	 * sets of siblings (50 at a time by default).
-	 *
-	 * @param int        $post_id  The post being moved.
+	 * @param \WP_Post   $post     The post being moved.
 	 * @param int|false  $previd   ID of the post visually above, or false.
 	 * @param int|false  $nextid   ID of the post visually below, or false.
 	 * @param int        $start    Starting menu_order value.
 	 * @param array<int> $excluded Post IDs already processed.
-	 * @return stdClass|WP_Error|string Result object, error, or 'children'.
+	 * @return stdClass|string Result object or 'children'.
 	 */
-	private function page_ordering( int $post_id, int|false $previd, int|false $nextid, int $start, array $excluded ): stdClass|WP_Error|string {
+	private function page_ordering( \WP_Post $post, int|false $previd, int|false $nextid, int $start, array $excluded ): stdClass|string {
 		global $wpdb;
-
-		$post = get_post( $post_id );
-		if ( ! $post ) {
-			return new WP_Error( 'invalid', __( 'Missing mandatory parameters.', 'presswow-miscellaneous' ) );
-		}
 
 		$new_pos     = array();
 		$return_data = new stdClass();
 		$updated_ids = array();
 
-		do_action( 'simple_page_ordering_pre_order_posts', $post, $start );
-
-		// Determine the intended parent based on neighboring posts.
 		$parent_id        = $post->post_parent;
 		$next_post_parent = $nextid ? wp_get_post_parent_id( $nextid ) : false;
-
 		if ( $previd === $next_post_parent ) {
 			$parent_id = $next_post_parent;
 		} elseif ( $next_post_parent !== $parent_id ) {
 			$prev_post_parent = $previd ? wp_get_post_parent_id( $previd ) : false;
 			if ( $prev_post_parent !== $parent_id ) {
-				$parent_id = ( false !== $prev_post_parent ) ? $prev_post_parent : $next_post_parent;
+				$parent_id = false !== $prev_post_parent ? $prev_post_parent : $next_post_parent;
 			}
 		}
 
-		// If the next post's parent isn't our parent, ignore it.
 		if ( $next_post_parent !== $parent_id ) {
 			$nextid = false;
 		}
 
-		$max_sortable_posts = (int) apply_filters( 'simple_page_ordering_limit', 50 );
-		if ( 5 > $max_sortable_posts ) {
-			$max_sortable_posts = 50;
-		}
-
-		// All non-trashed statuses.
 		$post_stati = get_post_stati( array( 'show_in_admin_all_list' => true ) );
-
-		$siblings = new WP_Query(
+		$siblings   = new WP_Query(
 			array(
 				'depth'                  => 1,
-				'posts_per_page'         => $max_sortable_posts,
+				'posts_per_page'         => self::BATCH_LIMIT,
 				'post_type'              => $post->post_type,
 				'post_status'            => $post_stati,
 				'post_parent'            => $parent_id,
-				'post__not_in'           => $excluded, // phpcs:ignore
+				'post__not_in'           => $excluded, // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_post__not_in
 				'orderby'                => array(
 					'menu_order' => 'ASC',
 					'title'      => 'ASC',
 				),
 				'update_post_term_cache' => false,
 				'update_post_meta_cache' => false,
-				'suppress_filters'       => true, // phpcs:ignore
+				'suppress_filters'       => true,
 				'ignore_sticky_posts'    => true,
 			)
 		);
 
+		$place_moved_post = static function () use ( $wpdb, $post, $parent_id, &$start, &$updated_ids, &$new_pos ): void {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Direct update avoids post revisions during batch reordering.
+			$wpdb->update(
+				$wpdb->posts,
+				array(
+					'menu_order'  => $start,
+					'post_parent' => $parent_id,
+				),
+				array( 'ID' => $post->ID ),
+				array( '%d', '%d' ),
+				array( '%d' )
+			);
+			$updated_ids[] = $post->ID;
+			clean_post_cache( $post->ID );
+			$new_pos[ $post->ID ] = array(
+				'menu_order'  => $start,
+				'post_parent' => $parent_id,
+				'depth'       => count( get_post_ancestors( $post->ID ) ),
+			);
+			++$start;
+		};
+
 		foreach ( $siblings->posts as $sibling ) {
-			if ( $sibling->ID === $post->ID ) {
+			if ( ! $sibling instanceof \WP_Post || $sibling->ID === $post->ID ) {
 				continue;
 			}
 
-			// Insert the moved post before its next sibling.
 			if ( $nextid === $sibling->ID ) {
-				$wpdb->update(
-					$wpdb->posts,
-					array(
-						'menu_order'  => $start,
-						'post_parent' => $parent_id,
-					),
-					array( 'ID' => $post->ID ),
-					array( '%d', '%d' ),
-					array( '%d' )
-				);
-				$updated_ids[] = $post->ID;
-
-				clean_post_cache( $post->ID );
-				$ancestors            = get_post_ancestors( $post->ID );
-				$new_pos[ $post->ID ] = array(
-					'menu_order'  => $start,
-					'post_parent' => $parent_id,
-					'depth'       => count( $ancestors ),
-				);
-
-				++$start;
+				$place_moved_post();
 			}
 
-			// If the moved post is placed and remaining siblings are already correct, stop early.
 			if ( isset( $new_pos[ $post->ID ] ) && $sibling->menu_order >= $start ) {
 				$return_data->next = false;
 				break;
 			}
 
-			// Update sibling menu_order if needed.
 			if ( $sibling->menu_order !== $start ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Direct update avoids post revisions during batch reordering.
 				$wpdb->update(
 					$wpdb->posts,
 					array( 'menu_order' => $start ),
@@ -389,52 +334,25 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 			$new_pos[ $sibling->ID ] = $start;
 			++$start;
 
-			// Insert the moved post after the previous sibling.
 			if ( ! $nextid && $previd === $sibling->ID ) {
-				$wpdb->update(
-					$wpdb->posts,
-					array(
-						'menu_order'  => $start,
-						'post_parent' => $parent_id,
-					),
-					array( 'ID' => $post->ID ),
-					array( '%d', '%d' ),
-					array( '%d' )
-				);
-				$updated_ids[] = $post->ID;
-
-				clean_post_cache( $post->ID );
-				$ancestors            = get_post_ancestors( $post->ID );
-				$new_pos[ $post->ID ] = array(
-					'menu_order'  => $start,
-					'post_parent' => $parent_id,
-					'depth'       => count( $ancestors ),
-				);
-				++$start;
+				$place_moved_post();
 			}
 		}
 
-		// Clean object caches for all updated posts in one pass.
 		foreach ( array_unique( $updated_ids ) as $updated_id ) {
 			clean_post_cache( $updated_id );
 		}
 
-		// Handle pagination if more siblings exist.
-		if ( ! isset( $return_data->next ) && $siblings->max_num_pages > 1 ) {
-			$return_data->next = array(
-				'id'       => $post->ID,
-				'previd'   => $previd,
-				'nextid'   => $nextid,
-				'start'    => $start,
-				'excluded' => array_merge( array_keys( $new_pos ), $excluded ),
-			);
-		} else {
-			$return_data->next = false;
-		}
+		$return_data->next = ! isset( $return_data->next ) && $siblings->max_num_pages > 1
+		? array(
+			'id'       => $post->ID,
+			'previd'   => $previd,
+			'nextid'   => $nextid,
+			'start'    => $start,
+			'excluded' => array_merge( array_keys( $new_pos ), $excluded ),
+		)
+		: false;
 
-		do_action( 'simple_page_ordering_ordered_posts', $post, $new_pos );
-
-		// If the moved post has children, signal a page reload.
 		if ( ! $return_data->next ) {
 			$children = new WP_Query(
 				array(
@@ -449,7 +367,6 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 					'no_found_rows'          => true,
 				)
 			);
-
 			if ( $children->have_posts() ) {
 				return 'children';
 			}

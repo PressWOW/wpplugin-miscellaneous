@@ -5,6 +5,7 @@
 		'wp-block-editor',
 		'wp-blocks',
 		'wp-components',
+		'wp-core-data',
 		'wp-data',
 		'wp-editor',
 		'wp-element',
@@ -12,5 +13,5 @@
 		'wp-primitives',
 		'wp-url'
 	),
-	'version' => 'b87ed5753f6131752b4d'
+	'version' => 'aaa650c4cdbc83bd73ca'
 );

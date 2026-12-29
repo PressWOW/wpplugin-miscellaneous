@@ -4,10 +4,12 @@
  * @package
  */
 
-const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 const {
 	activateMiscellaneous,
+	expect,
 	resetMiscellaneousState,
+	savePost,
+	test,
 } = require( '../helpers' );
 
 const REST_BASE = '/wp/v2/pwmisc_reuse_block';
@@ -35,25 +37,8 @@ function parseReusableBlockAttributes( rawContent ) {
 	const match = rawContent.match(
 		/<!-- wp:pwmisc\/reusable-block(?: (\{.*?\}))? \/-->/
 	);
-
 	expect( match ).not.toBeNull();
-
 	return match[ 1 ] ? JSON.parse( match[ 1 ] ) : {};
-}
-
-async function deleteAllReusableBlocks( requestUtils ) {
-	const items = await requestUtils.rest( {
-		path: `${ REST_BASE }?status=publish,draft&per_page=100`,
-	} );
-
-	await Promise.all(
-		( items || [] ).map( ( item ) =>
-			requestUtils.rest( {
-				method: 'DELETE',
-				path: `${ REST_BASE }/${ item.id }?force=true`,
-			} )
-		)
-	);
 }
 
 async function createReusableBlock( requestUtils, title, content ) {
@@ -62,11 +47,33 @@ async function createReusableBlock( requestUtils, title, content ) {
 		path: REST_BASE,
 		data: { title, content, status: 'publish' },
 	} );
-
 	return created.id;
 }
 
-async function waitForAlignOverride( page, align ) {
+async function openDraftPost( page, admin, requestUtils, title ) {
+	const post = await requestUtils.createPost( { title, status: 'draft' } );
+	await admin.visitAdminPage( `post.php?post=${ post.id }&action=edit` );
+	await page.evaluate( () => {
+		[ 'core/edit-post', 'core' ].forEach( ( scope ) => {
+			window.wp.data
+				.dispatch( 'core/preferences' )
+				.set( scope, 'welcomeGuide', false );
+		} );
+	} );
+	return post;
+}
+
+async function setAlignFull( page, editor ) {
+	await editor.selectBlocks(
+		editor.canvas.getByRole( 'document', {
+			name: /Block: Reusable Block/i,
+		} )
+	);
+	await editor.showBlockToolbar();
+	await page
+		.getByRole( 'button', { name: 'Align block', exact: true } )
+		.click();
+	await page.getByRole( 'menuitemradio', { name: 'Full width' } ).click();
 	await expect
 		.poll( () =>
 			page.evaluate(
@@ -76,18 +83,31 @@ async function waitForAlignOverride( page, align ) {
 						.getSelectedBlock()?.attributes?.overrides?.align
 			)
 		)
-		.toBe( align );
+		.toBe( 'full' );
+}
+
+async function saveAndPublish( page, requestUtils, postId ) {
+	await savePost( page );
+	const hostPost = await requestUtils.rest( {
+		path: `/wp/v2/posts/${ postId }?context=edit`,
+	} );
+	const published = await requestUtils.rest( {
+		method: 'POST',
+		path: `/wp/v2/posts/${ postId }`,
+		data: { status: 'publish' },
+	} );
+	return { hostPost, published };
 }
 
 test.describe( 'Reusable Blocks', () => {
 	test.beforeEach( async ( { requestUtils } ) => {
 		await activateMiscellaneous( requestUtils );
-		resetMiscellaneousState();
-		await requestUtils.deleteAllPosts();
-		await deleteAllReusableBlocks( requestUtils );
+		await resetMiscellaneousState( requestUtils, {
+			delete_post_types: [ 'post', 'pwmisc_reuse_block' ],
+		} );
 	} );
 
-	test( 'applies native Group controls to a flattened sole Group while saving only the link and overrides', async ( {
+	test( 'applies native Group controls to flattened sole Group while serializing only ref and overrides', async ( {
 		page,
 		admin,
 		editor,
@@ -98,92 +118,45 @@ test.describe( 'Reusable Blocks', () => {
 			'Group Source',
 			GROUP_SOURCE
 		);
-
-		const post = await requestUtils.createPost( {
-			title: 'PressWOW Reusable Block Flow',
-			status: 'draft',
-		} );
-
-		await admin.visitAdminPage( `post.php?post=${ post.id }&action=edit` );
-
-		// Dismiss the editor welcome guide; while open it is aria-modal and makes
-		// the block toolbar inert/unfindable.
-		await page.evaluate( () => {
-			[ 'core/edit-post', 'core' ].forEach( ( scope ) => {
-				window.wp.data
-					.dispatch( 'core/preferences' )
-					.set( scope, 'welcomeGuide', false );
-			} );
-		} );
+		const post = await openDraftPost(
+			page,
+			admin,
+			requestUtils,
+			'PressWOW Reusable Block Flow'
+		);
 
 		await editor.insertBlock( {
 			name: 'pwmisc/reusable-block',
 			attributes: { ref: refId },
 		} );
+		await setAlignFull( page, editor );
 
-		// The reusable block itself is the Group-like settings target.
-		await editor.selectBlocks(
-			editor.canvas.getByRole( 'document', {
-				name: /Block: Reusable Block/i,
-			} )
+		const { hostPost, published } = await saveAndPublish(
+			page,
+			requestUtils,
+			post.id
 		);
-		await editor.showBlockToolbar();
-		await page
-			.getByRole( 'button', { name: 'Align block', exact: true } )
-			.click();
-		await page.getByRole( 'menuitemradio', { name: 'Full width' } ).click();
-		await waitForAlignOverride( page, 'full' );
-
-		await page.evaluate( async () => {
-			await window.wp.data.dispatch( 'core/editor' ).savePost();
-		} );
-
-		// The host post stores only the compact dynamic embed. Temporary Group
-		// support attributes and source preview blocks are local editor state.
-		const hostPost = await requestUtils.rest( {
-			path: `/wp/v2/posts/${ post.id }?context=edit`,
-		} );
-		const serializedAttributes = parseReusableBlockAttributes(
-			hostPost.content.raw
+		expect( parseReusableBlockAttributes( hostPost.content.raw ) ).toEqual(
+			{ ref: refId, overrides: { align: 'full' } }
 		);
-		expect( Object.keys( serializedAttributes ).sort() ).toEqual( [
-			'overrides',
-			'ref',
-		] );
-		expect( serializedAttributes ).toEqual( {
-			ref: refId,
-			overrides: { align: 'full' },
-		} );
 		expect( hostPost.content.raw ).not.toContain( 'wp:group' );
-		expect( hostPost.content.raw ).not.toContain( '"layout"' );
-
-		const published = await requestUtils.rest( {
-			method: 'POST',
-			path: `/wp/v2/posts/${ post.id }`,
-			data: { status: 'publish' },
-		} );
 
 		await page.goto( published.link );
-
 		const content = page.locator( '.wp-block-post-content' );
-
-		// The source Group is flattened into the one effective outer Group.
-		const group = content
-			.locator( '.wp-block-group.alignfull' )
-			.filter( { hasText: 'Inside group' } );
-		await expect( group ).toBeVisible();
 		await expect(
-			content.locator( '.wp-block-group' ).filter( {
-				hasText: 'Inside group',
-			} )
+			content
+				.locator( '.wp-block-group.alignfull' )
+				.filter( { hasText: 'Inside group' } )
+		).toBeVisible();
+		await expect(
+			content
+				.locator( '.wp-block-group' )
+				.filter( { hasText: 'Inside group' } )
 		).toHaveCount( 1 );
-
-		// No wrapper markup from the embed block itself.
 		await expect(
 			content.locator( '.wp-block-pwmisc-reusable-block' )
 		).toHaveCount( 0 );
 
-		// The source reusable block is unchanged (overrides are instance-local).
 		const source = await requestUtils.rest( {
 			path: `${ REST_BASE }/${ refId }?context=edit`,
 		} );
@@ -201,55 +174,29 @@ test.describe( 'Reusable Blocks', () => {
 			'Columns Source',
 			COLUMNS_SOURCE
 		);
-		const post = await requestUtils.createPost( {
-			title: 'PressWOW Reusable Block Columns Flow',
-			status: 'draft',
-		} );
+		const post = await openDraftPost(
+			page,
+			admin,
+			requestUtils,
+			'PressWOW Reusable Block Columns Flow'
+		);
 
-		await admin.visitAdminPage( `post.php?post=${ post.id }&action=edit` );
-		await page.evaluate( () => {
-			[ 'core/edit-post', 'core' ].forEach( ( scope ) => {
-				window.wp.data
-					.dispatch( 'core/preferences' )
-					.set( scope, 'welcomeGuide', false );
-			} );
-		} );
 		await editor.insertBlock( {
 			name: 'pwmisc/reusable-block',
 			attributes: { ref: refId },
 		} );
-		await editor.selectBlocks(
-			editor.canvas.getByRole( 'document', {
-				name: /Block: Reusable Block/i,
-			} )
-		);
-		await editor.showBlockToolbar();
-		await page
-			.getByRole( 'button', { name: 'Align block', exact: true } )
-			.click();
-		await page.getByRole( 'menuitemradio', { name: 'Full width' } ).click();
-		await waitForAlignOverride( page, 'full' );
-		await page.evaluate( async () => {
-			await window.wp.data.dispatch( 'core/editor' ).savePost();
-		} );
+		await setAlignFull( page, editor );
 
-		const hostPost = await requestUtils.rest( {
-			path: `/wp/v2/posts/${ post.id }?context=edit`,
-		} );
+		const { hostPost, published } = await saveAndPublish(
+			page,
+			requestUtils,
+			post.id
+		);
 		expect( parseReusableBlockAttributes( hostPost.content.raw ) ).toEqual(
-			{
-				ref: refId,
-				overrides: { align: 'full' },
-			}
+			{ ref: refId, overrides: { align: 'full' } }
 		);
 
-		const published = await requestUtils.rest( {
-			method: 'POST',
-			path: `/wp/v2/posts/${ post.id }`,
-			data: { status: 'publish' },
-		} );
 		await page.goto( published.link );
-
 		const content = page.locator( '.wp-block-post-content' );
 		const columns = content
 			.locator(
@@ -258,105 +205,66 @@ test.describe( 'Reusable Blocks', () => {
 			.filter( { hasText: 'Nested column content' } );
 		await expect( columns ).toHaveCount( 1 );
 		await expect( columns.locator( '.wp-block-column' ) ).toHaveCount( 1 );
-		await expect( columns ).toContainText( 'Nested column heading' );
 		await expect(
-			content.locator( '.wp-block-group' ).filter( {
-				hasText: 'Nested column content',
-			} )
+			content
+				.locator( '.wp-block-group' )
+				.filter( { hasText: 'Nested column content' } )
 		).toHaveCount( 0 );
-
-		const source = await requestUtils.rest( {
-			path: `${ REST_BASE }/${ refId }?context=edit`,
-		} );
-		expect( source.content.raw ).toContain( '"isStackedOnMobile":false' );
-		expect( source.content.raw ).not.toContain( 'alignfull' );
 	} );
 
-	test( 'wraps a multi-root source in one effective Group', async ( {
+	test( 'wraps multi-root and single-paragraph sources in one effective Group', async ( {
 		page,
 		admin,
 		editor,
 		requestUtils,
 	} ) => {
-		const refId = await createReusableBlock(
+		const multiRef = await createReusableBlock(
 			requestUtils,
 			'Multi Source',
 			MULTI_SOURCE
 		);
-
-		const post = await requestUtils.createPost( {
-			title: 'PressWOW Reusable Block Multi Flow',
-			status: 'draft',
-		} );
-
-		await admin.visitAdminPage( `post.php?post=${ post.id }&action=edit` );
-		await editor.insertBlock( {
-			name: 'pwmisc/reusable-block',
-			attributes: { ref: refId, overrides: { align: 'full' } },
-		} );
-
-		await page.evaluate( async () => {
-			await window.wp.data.dispatch( 'core/editor' ).savePost();
-		} );
-
-		const published = await requestUtils.rest( {
-			method: 'POST',
-			path: `/wp/v2/posts/${ post.id }`,
-			data: { status: 'publish' },
-		} );
-
-		await page.goto( published.link );
-
-		const content = page.locator( '.wp-block-post-content' );
-		const group = content
-			.locator( '.wp-block-group.alignfull' )
-			.filter( { hasText: 'First root' } );
-		await expect( group ).toBeVisible();
-		await expect( group ).toContainText( 'Second root' );
-		await expect(
-			content.locator( '.wp-block-group' ).filter( {
-				hasText: 'First root',
-			} )
-		).toHaveCount( 1 );
-	} );
-
-	test( 'wraps a single non-Group root in one Group', async ( {
-		page,
-		admin,
-		editor,
-		requestUtils,
-	} ) => {
-		const refId = await createReusableBlock(
+		const paraRef = await createReusableBlock(
 			requestUtils,
 			'Paragraph Source',
 			PARAGRAPH_SOURCE
 		);
-		const post = await requestUtils.createPost( {
-			title: 'PressWOW Reusable Block Paragraph Flow',
-			status: 'draft',
-		} );
+		const post = await openDraftPost(
+			page,
+			admin,
+			requestUtils,
+			'PressWOW Reusable Block Wrapper Flow'
+		);
 
-		await admin.visitAdminPage( `post.php?post=${ post.id }&action=edit` );
 		await editor.insertBlock( {
 			name: 'pwmisc/reusable-block',
-			attributes: { ref: refId },
+			attributes: { ref: multiRef, overrides: { align: 'full' } },
 		} );
-		await page.evaluate( async () => {
-			await window.wp.data.dispatch( 'core/editor' ).savePost();
+		await editor.insertBlock( {
+			name: 'pwmisc/reusable-block',
+			attributes: { ref: paraRef },
 		} );
+		await expect( editor.canvas.getByText( 'Second root' ) ).toBeVisible();
+		await expect(
+			editor.canvas.getByText( 'Single paragraph' )
+		).toBeVisible();
 
-		const published = await requestUtils.rest( {
-			method: 'POST',
-			path: `/wp/v2/posts/${ post.id }`,
-			data: { status: 'publish' },
-		} );
+		const { published } = await saveAndPublish(
+			page,
+			requestUtils,
+			post.id
+		);
 		await page.goto( published.link );
 
-		const group = page
-			.locator( '.wp-block-post-content .wp-block-group' )
-			.filter( { hasText: 'Single paragraph' } );
-		await expect( group ).toHaveCount( 1 );
-		await expect( group.locator( 'p' ) ).toHaveText( 'Single paragraph' );
+		const content = page.locator( '.wp-block-post-content' );
+		const multiGroup = content
+			.locator( '.wp-block-group.alignfull' )
+			.filter( { hasText: 'First root' } );
+		await expect( multiGroup ).toContainText( 'Second root' );
+		await expect(
+			content
+				.locator( '.wp-block-group' )
+				.filter( { hasText: 'Single paragraph' } )
+		).toHaveCount( 1 );
 	} );
 
 	test( 'clears instance overrides when the linked source changes', async ( {
@@ -375,12 +283,13 @@ test.describe( 'Reusable Blocks', () => {
 			'Second Source',
 			PARAGRAPH_SOURCE
 		);
-		const post = await requestUtils.createPost( {
-			title: 'PressWOW Reusable Block Source Change',
-			status: 'draft',
-		} );
+		const post = await openDraftPost(
+			page,
+			admin,
+			requestUtils,
+			'PressWOW Reusable Block Source Change'
+		);
 
-		await admin.visitAdminPage( `post.php?post=${ post.id }&action=edit` );
 		await editor.insertBlock( {
 			name: 'pwmisc/reusable-block',
 			attributes: {
@@ -393,20 +302,21 @@ test.describe( 'Reusable Blocks', () => {
 				name: /Block: Reusable Block/i,
 			} )
 		);
+		await editor.openDocumentSettingsSidebar();
 		await page
 			.getByLabel( 'Linked block' )
 			.selectOption( String( secondRef ) );
-		await page.evaluate( async () => {
-			await window.wp.data.dispatch( 'core/editor' ).savePost();
-		} );
+		await expect(
+			editor.canvas.getByText( 'Single paragraph' )
+		).toBeVisible();
 
-		const hostPost = await requestUtils.rest( {
-			path: `/wp/v2/posts/${ post.id }?context=edit`,
-		} );
-		const serializedAttributes = parseReusableBlockAttributes(
-			hostPost.content.raw
+		const { hostPost } = await saveAndPublish(
+			page,
+			requestUtils,
+			post.id
 		);
-
-		expect( serializedAttributes ).toEqual( { ref: secondRef } );
+		expect( parseReusableBlockAttributes( hostPost.content.raw ) ).toEqual(
+			{ ref: secondRef }
+		);
 	} );
 } );

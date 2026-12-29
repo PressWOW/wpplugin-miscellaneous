@@ -2,9 +2,8 @@
 /**
  * Group Alignment feature.
  *
- * Adds left and right alignment options to the core Group block,
- * enabling text to flow around the group like the Image block.
- * Width is configurable via a sidebar slider (default 50%).
+ * Adds left and right alignment options and a configurable width percentage
+ * to the core Group block.
  *
  * @package PressWOW\Miscellaneous\Features\GroupAlignment
  */
@@ -15,17 +14,13 @@ namespace PressWOW\Miscellaneous\Features\GroupAlignment;
 
 use PressWOW\Miscellaneous\Contracts\Admin_Feature_Interface;
 use PressWOW\Miscellaneous\Contracts\Feature_Interface;
+use PressWOW\Miscellaneous\Services\Assets;
 
 /**
  * Group Alignment feature implementation.
  */
 class Feature implements Feature_Interface, Admin_Feature_Interface {
 
-	/**
-	 * Default width percentage for side-aligned Group blocks.
-	 *
-	 * @var int
-	 */
 	private const DEFAULT_WIDTH = 50;
 
 	/**
@@ -62,18 +57,12 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 		}
 
 		$current = $settings['supports']['align'] ?? array();
-
-		// Already supports all alignments.
 		if ( true === $current ) {
 			return $settings;
 		}
 
-		if ( ! is_array( $current ) ) {
-			$current = array();
-		}
-
 		$settings['supports']['align'] = array_values(
-			array_unique( array_merge( $current, array( 'left', 'right' ) ) )
+			array_unique( array_merge( is_array( $current ) ? $current : array(), array( 'left', 'right' ) ) )
 		);
 
 		return $settings;
@@ -101,29 +90,12 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	}
 
 	/**
-	 * Enqueue editor script and styles for aligned Group blocks.
+	 * Enqueue editor script for aligned Group blocks.
 	 *
 	 * @return void
 	 */
 	public function enqueue_editor_assets(): void {
-		$asset_path = PWMISC_PATH . 'features/group-alignment/build/editor/index.asset.php';
-
-		if ( ! file_exists( $asset_path ) ) {
-			return;
-		}
-
-		$asset = require $asset_path;
-
-		wp_enqueue_script(
-			'pwmisc-group-alignment-editor',
-			PWMISC_URL . 'features/group-alignment/build/editor/index.js',
-			$asset['dependencies'],
-			$asset['version'],
-			array(
-				'in_footer' => true,
-				'strategy'  => 'defer',
-			)
-		);
+		Assets::enqueue_editor_script( 'pwmisc-group-alignment-editor', 'group-alignment' );
 	}
 
 	/**
@@ -132,22 +104,18 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 * @return void
 	 */
 	public function enqueue_editor_block_assets(): void {
-		if ( ! is_admin() ) {
-			return;
+		if ( is_admin() ) {
+			wp_enqueue_style(
+				'pwmisc-group-alignment-editor-style',
+				PWMISC_URL . 'features/group-alignment/assets/css/group-alignment-editor.css',
+				array(),
+				PWMISC_VERSION
+			);
 		}
-
-		wp_enqueue_style(
-			'pwmisc-group-alignment-editor-style',
-			PWMISC_URL . 'features/group-alignment/assets/css/group-alignment-editor.css',
-			array(),
-			PWMISC_VERSION
-		);
 	}
 
 	/**
 	 * Apply max-width to side-aligned Group blocks on the frontend.
-	 *
-	 * Uses WP_HTML_Tag_Processor for safe HTML manipulation.
 	 *
 	 * @param mixed $block_content Rendered block HTML.
 	 * @param mixed $block         Block data including attributes.
@@ -159,23 +127,17 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 		}
 
 		$align = $block['attrs']['align'] ?? '';
-
 		if ( 'left' !== $align && 'right' !== $align ) {
 			return $block_content;
 		}
 
-		$width = (int) ( $block['attrs']['sideAlignWidth'] ?? self::DEFAULT_WIDTH );
-
-		if ( 20 > $width || 80 < $width ) {
-			$width = self::DEFAULT_WIDTH;
-		}
-
+		$width     = (int) ( $block['attrs']['sideAlignWidth'] ?? self::DEFAULT_WIDTH );
+		$width     = ( $width >= 20 && $width <= 80 ) ? $width : self::DEFAULT_WIDTH;
 		$processor = new \WP_HTML_Tag_Processor( $block_content );
 
 		if ( $processor->next_tag() ) {
-			$existing = $processor->get_attribute( 'style' ) ?? '';
-			$prefix   = ! empty( $existing ) ? rtrim( $existing, '; ' ) . ';' : '';
-
+			$existing = (string) ( $processor->get_attribute( 'style' ) ?? '' );
+			$prefix   = '' !== $existing ? rtrim( $existing, '; ' ) . ';' : '';
 			$processor->set_attribute( 'style', $prefix . "max-width:{$width}%;" );
 
 			return $processor->get_updated_html();

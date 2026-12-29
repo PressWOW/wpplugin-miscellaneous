@@ -1,15 +1,6 @@
 /**
  * Reusable Block editor script.
  *
- * Lets an editor pick a reusable block, filtered by the host language when
- * available, and embed it. The selected source is shown as a content-locked
- * preview: its blocks are loaded and rendered as controlled inner blocks that
- * cannot be selected or edited. The reusable block itself exposes native Group
- * controls. Their effective values are temporary local attributes hydrated
- * from the normalized source container plus saved instance overrides. The host
- * post stores the source reference and any non-empty override diff, never a copy
- * of the linked source content.
- *
  * @package
  */
 
@@ -33,8 +24,9 @@ import {
 	Button,
 } from '@wordpress/components';
 import { useSelect, useDispatch } from '@wordpress/data';
+import { useEntityRecord, store as coreStore } from '@wordpress/core-data';
 import { store as editorStore } from '@wordpress/editor';
-import { useState, useEffect, useRef } from '@wordpress/element';
+import { useState, useEffect, useMemo, useRef } from '@wordpress/element';
 import apiFetch from '@wordpress/api-fetch';
 import { addQueryArgs } from '@wordpress/url';
 import { __ } from '@wordpress/i18n';
@@ -53,215 +45,87 @@ import {
 } from './state';
 
 const POST_TYPE = 'pwmisc_reuse_block';
-const REST_PATH = '/pwmisc/v1/reusable-blocks';
+const TAG_OPTIONS = [
+	{ label: 'Default (<div>)', value: 'div' },
+	...[ 'header', 'main', 'section', 'article', 'aside', 'footer' ].map(
+		( tag ) => ( { label: `<${ tag }>`, value: tag } )
+	),
+];
 
-/**
- * Fetch reusable block options for the current post's language.
- *
- * @param {number|null} currentPostId Post being edited (for language scoping).
- * @return {{options: Array, loading: boolean}} Select options and load state.
- */
+const localSettingsPatch = ( settings = {} ) =>
+	Object.fromEntries(
+		GROUP_SETTING_KEYS.map( ( key ) => [
+			key,
+			Object.hasOwn( settings, key ) ? settings[ key ] : undefined,
+		] )
+	);
+
+const currentGroupSettings = ( attributes ) => ( {
+	tagName: attributes.tagName || 'div',
+	...filterGroupSettings( attributes ),
+} );
+
 function useReusableBlockOptions( currentPostId ) {
-	const [ options, setOptions ] = useState( [] );
-	const [ loading, setLoading ] = useState( true );
+	const [ state, setState ] = useState( { options: [], loading: true } );
 
 	useEffect( () => {
 		let cancelled = false;
-		setLoading( true );
-
+		setState( ( prev ) => ( { ...prev, loading: true } ) );
 		apiFetch( {
 			path: addQueryArgs(
-				REST_PATH,
+				'/pwmisc/v1/reusable-blocks',
 				currentPostId ? { post: currentPostId } : {}
 			),
 		} )
 			.then( ( items ) => {
-				if ( cancelled ) {
-					return;
+				if ( ! cancelled ) {
+					setState( {
+						options: ( items || [] ).map( ( item ) => ( {
+							value: String( item.id ),
+							label: item.title || `#${ item.id }`,
+						} ) ),
+						loading: false,
+					} );
 				}
-				setOptions(
-					( items || [] ).map( ( item ) => ( {
-						value: String( item.id ),
-						label: item.title || `#${ item.id }`,
-					} ) )
-				);
-				setLoading( false );
 			} )
 			.catch( () => {
-				if ( cancelled ) {
-					return;
+				if ( ! cancelled ) {
+					setState( { options: [], loading: false } );
 				}
-				setOptions( [] );
-				setLoading( false );
 			} );
-
 		return () => {
 			cancelled = true;
 		};
 	}, [ currentPostId ] );
 
-	return { options, loading };
+	return state;
 }
 
-/**
- * Placeholder shown when no reusable block has been selected yet.
- *
- * @param {Object}                          props
- * @param {boolean}                         props.loading  Whether options are still loading.
- * @param {Array}                           props.options  Select options.
- * @param {(...args: unknown[]) => unknown} props.onSelect Called with the chosen post ID.
- */
-function SelectPlaceholder( { loading, options, onSelect } ) {
-	const blockProps = useBlockProps();
-
-	return (
-		<div { ...blockProps }>
-			<Placeholder
-				icon={ icon }
-				label={ __( 'Reusable Block', 'presswow-miscellaneous' ) }
-				instructions={ __(
-					'Select a reusable block to embed. It stays linked and updates when the source changes.',
-					'presswow-miscellaneous'
-				) }
-			>
-				{ loading ? (
-					<Spinner />
-				) : (
-					<SelectControl
-						label={ __(
-							'Reusable block',
-							'presswow-miscellaneous'
-						) }
-						hideLabelFromVision
-						value=""
-						options={ [
-							{
-								value: '',
-								label: options.length
-									? __(
-											'Select a reusable block…',
-											'presswow-miscellaneous'
-										)
-									: __(
-											'No reusable blocks found for this language',
-											'presswow-miscellaneous'
-										),
-								disabled: ! options.length,
-							},
-							...options,
-						] }
-						onChange={ ( value ) =>
-							value && onSelect( parseInt( value, 10 ) )
-						}
-					/>
-				) }
-			</Placeholder>
-		</div>
-	);
-}
-
-/**
- * Load a reusable block's parsed blocks via REST.
- *
- * @param {number} refId     Source post ID.
- * @param {number} reloadKey Incremented to retry or reload the same source.
- * @return {{refId: number|null, resolved: boolean, failed: boolean, blocks: Array, signature: string}} Source state.
- */
 function useSourceBlocks( refId, reloadKey ) {
-	const [ source, setSource ] = useState( {
-		refId: null,
-		resolved: false,
-		failed: false,
-		blocks: [],
-		signature: '',
-	} );
+	const { record, hasResolved, status } = useEntityRecord(
+		'postType',
+		POST_TYPE,
+		refId,
+		{ enabled: Boolean( refId ) }
+	);
+	const failed = hasResolved && ( status === 'ERROR' || ! record );
+	const rawContent = record?.content?.raw ?? '';
+	const modified = record?.modified_gmt || record?.modified || '';
 
-	useEffect( () => {
-		let cancelled = false;
-		setSource( {
+	return useMemo( () => {
+		const signature = hasResolved
+			? `${ refId }:${ failed ? 'error' : modified }:${ reloadKey }`
+			: '';
+		return {
 			refId,
-			resolved: false,
-			failed: false,
-			blocks: [],
-			signature: '',
-		} );
-
-		apiFetch( { path: `/wp/v2/${ POST_TYPE }/${ refId }?context=edit` } )
-			.then( ( record ) => {
-				if ( cancelled ) {
-					return;
-				}
-				setSource( {
-					refId,
-					resolved: true,
-					failed: false,
-					blocks: parse( record?.content?.raw ?? '' ),
-					signature: `${ refId }:${ record?.modified ?? '' }`,
-				} );
-			} )
-			.catch( () => {
-				if ( ! cancelled ) {
-					setSource( {
-						refId,
-						resolved: true,
-						failed: true,
-						blocks: [],
-						signature: `${ refId }:error:${ reloadKey }`,
-					} );
-				}
-			} );
-
-		return () => {
-			cancelled = true;
+			resolved: hasResolved,
+			failed,
+			blocks: hasResolved && ! failed ? parse( rawContent ) : [],
+			signature,
 		};
-	}, [ refId, reloadKey ] );
-
-	return source;
+	}, [ refId, hasResolved, failed, rawContent, modified, reloadKey ] );
 }
 
-/**
- * Build a complete local-attribute update, explicitly clearing absent keys.
- *
- * @param {Object} settings Effective Group settings.
- * @return {Object} Local attribute patch.
- */
-function localSettingsPatch( settings = {} ) {
-	const patch = {};
-
-	GROUP_SETTING_KEYS.forEach( ( key ) => {
-		patch[ key ] = Object.prototype.hasOwnProperty.call( settings, key )
-			? settings[ key ]
-			: undefined;
-	} );
-
-	return patch;
-}
-
-/**
- * Read the effective Group settings currently exposed to block supports.
- *
- * `tagName` has a block-metadata default, so include it when WordPress omits the
- * key from the raw attributes object.
- *
- * @param {Object} attributes Current block attributes.
- * @return {Object} Effective local Group settings.
- */
-function currentGroupSettings( attributes ) {
-	return {
-		tagName: attributes.tagName || 'div',
-		...filterGroupSettings( attributes ),
-	};
-}
-
-/**
- * Linked, content-locked preview with Group controls on the outer block.
- *
- * @param {Object}                          props
- * @param {string}                          props.clientId      This block's client ID.
- * @param {Object}                          props.attributes    Current block attributes.
- * @param {(...args: unknown[]) => unknown} props.setAttributes Attribute setter.
- * @param {Array}                           props.options       Select options for re-selecting.
- */
 function LinkedReusableBlock( {
 	clientId,
 	attributes,
@@ -271,8 +135,13 @@ function LinkedReusableBlock( {
 	const { ref: refId, overrides = {} } = attributes;
 	const [ reloadKey, setReloadKey ] = useState( 0 );
 	const source = useSourceBlocks( refId, reloadKey );
+	const { invalidateResolution } = useDispatch( coreStore );
+	const { setBlockEditingMode, __unstableMarkNextChangeAsNotPersistent } =
+		useDispatch( blockEditorStore );
 
 	const [ localBlocks, setLocalBlocks ] = useState( [] );
+	const [ sourceContainerClassName, setSourceContainerClassName ] =
+		useState( 'wp-block-group' );
 	const sourceBaseSettings = useRef( {} );
 	const hydrationTarget = useRef( {} );
 	const hydrating = useRef( false );
@@ -280,19 +149,14 @@ function LinkedReusableBlock( {
 	const previousRef = useRef( refId );
 	const localSettings = currentGroupSettings( attributes );
 	const requestStartSettings = useRef( localSettings );
-	const [ sourceContainerClassName, setSourceContainerClassName ] =
-		useState( 'wp-block-group' );
 	const localSettingsSignature = JSON.stringify(
 		GROUP_SETTING_KEYS.map( ( key ) => localSettings[ key ] )
 	);
 
-	// Clear source-derived temporary state as soon as the reference changes.
-	// Persisted overrides are cleared by the source-selection handlers.
 	useEffect( () => {
 		if ( previousRef.current === refId ) {
 			return;
 		}
-
 		previousRef.current = refId;
 		sourceBaseSettings.current = {};
 		hydratedSignature.current = '';
@@ -301,14 +165,9 @@ function LinkedReusableBlock( {
 		requestStartSettings.current = { tagName: 'div' };
 		setLocalBlocks( [] );
 		setSourceContainerClassName( 'wp-block-group' );
-		setAttributes( {
-			overrides: undefined,
-			...localSettingsPatch(),
-		} );
+		setAttributes( { overrides: undefined, ...localSettingsPatch() } );
 	}, [ refId, setAttributes ] );
 
-	// Hydrate Group support attributes and the controlled preview whenever the
-	// selected source resolves or its modified timestamp changes.
 	useEffect( () => {
 		if (
 			source.refId !== refId ||
@@ -324,59 +183,51 @@ function LinkedReusableBlock( {
 		const state = source.failed
 			? createFailedSourceState( overrides )
 			: deriveSourceState( source.blocks, overrides );
-		const editorBaseSettings = source.failed
+		const base = source.failed
 			? state.baseSettings
 			: { tagName: 'div', ...state.baseSettings };
-		let editorEffectiveSettings = source.failed
+		let effective = source.failed
 			? state.effectiveSettings
 			: { tagName: 'div', ...state.effectiveSettings };
 		let pendingChanges = {};
 
 		if ( ! source.failed ) {
 			const pending = mergePendingLocalSettings(
-				editorEffectiveSettings,
+				effective,
 				requestStartSettings.current,
 				localSettings
 			);
-			editorEffectiveSettings = pending.effectiveSettings;
+			effective = pending.effectiveSettings;
 			pendingChanges = pending.pendingChanges;
 		}
 
-		sourceBaseSettings.current = editorBaseSettings;
+		sourceBaseSettings.current = base;
 		hydratedSignature.current = source.signature;
-		hydrationTarget.current = editorEffectiveSettings;
-		// Always pause capture for the hydration commit. Local metadata defaults
-		// can already equal the effective value while representing a saved null
-		// deletion marker, so visual equality must not skip this guard.
+		hydrationTarget.current = effective;
 		hydrating.current = true;
 		setLocalBlocks( state.previewBlocks );
 		setSourceContainerClassName(
 			state.sourceContainerClassName || 'wp-block-group'
 		);
-		requestStartSettings.current = editorEffectiveSettings;
+		requestStartSettings.current = effective;
 
-		const hydratedAttributes = localSettingsPatch(
-			editorEffectiveSettings
-		);
-
+		const hydratedAttributes = localSettingsPatch( effective );
 		if ( Object.keys( pendingChanges ).length ) {
 			const nextOverrides = diffGroupSettings(
-				editorEffectiveSettings,
-				editorBaseSettings,
+				effective,
+				base,
 				overrides
 			);
-
 			if ( shouldSaveOverrides( nextOverrides, overrides ) ) {
 				hydratedAttributes.overrides = nextOverrides;
 			}
+		} else {
+			__unstableMarkNextChangeAsNotPersistent();
 		}
-
 		setAttributes( hydratedAttributes );
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [ source.signature, source.resolved ] );
 
-	// Capture only user changes to the local Group settings. A hydration target
-	// guard absorbs the setAttributes render used to seed native controls.
 	useEffect( () => {
 		if (
 			source.refId !== refId ||
@@ -386,7 +237,6 @@ function LinkedReusableBlock( {
 		) {
 			return;
 		}
-
 		if ( hydrating.current ) {
 			if (
 				! shouldSaveOverrides( localSettings, hydrationTarget.current )
@@ -395,18 +245,14 @@ function LinkedReusableBlock( {
 			}
 			return;
 		}
-
 		const nextOverrides = diffGroupSettings(
 			localSettings,
 			sourceBaseSettings.current,
 			overrides
 		);
-
 		if ( shouldSaveOverrides( nextOverrides, overrides ) ) {
 			setAttributes( { overrides: nextOverrides } );
 		}
-		// The saved override object is deliberately not watched: this effect is
-		// driven only by local Group settings after source hydration.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [ localSettingsSignature, source.failed, source.signature ] );
 
@@ -421,38 +267,37 @@ function LinkedReusableBlock( {
 		renderAppender: false,
 	} );
 
-	// Every source preview block is disabled. The reusable outer block remains
-	// the only selectable Group-like control target.
-	const order = useSelect(
-		( select ) => select( blockEditorStore ).getBlockOrder( clientId ),
+	const { order, getClientIdsOfDescendants } = useSelect(
+		( select ) => {
+			const editor = select( blockEditorStore );
+			return {
+				order: editor.getBlockOrder( clientId ),
+				getClientIdsOfDescendants: editor.getClientIdsOfDescendants,
+			};
+		},
 		[ clientId ]
 	);
-	const getClientIdsOfDescendants = useSelect(
-		( select ) => select( blockEditorStore ).getClientIdsOfDescendants,
-		[]
-	);
-	const { setBlockEditingMode } = useDispatch( blockEditorStore );
 
 	useEffect( () => {
-		if ( ! order || ! order.length || ! setBlockEditingMode ) {
+		if ( ! order?.length || ! setBlockEditingMode ) {
 			return;
 		}
-
 		order.forEach( ( rootId ) => {
 			setBlockEditingMode( rootId, 'disabled' );
-			( getClientIdsOfDescendants( [ rootId ] ) || [] ).forEach(
-				( descendantId ) =>
-					setBlockEditingMode( descendantId, 'disabled' )
+			( getClientIdsOfDescendants( [ rootId ] ) || [] ).forEach( ( id ) =>
+				setBlockEditingMode( id, 'disabled' )
 			);
 		} );
 	}, [ order, getClientIdsOfDescendants, setBlockEditingMode ] );
 
 	const TagName = attributes.tagName || 'div';
-	const changeSource = ( nextRef ) => {
-		setAttributes( nextLinkedSource( nextRef ) );
-	};
 	const reloadSource = () => {
 		requestStartSettings.current = localSettings;
+		invalidateResolution( 'getEntityRecord', [
+			'postType',
+			POST_TYPE,
+			refId,
+		] );
 		setReloadKey( ( current ) => current + 1 );
 	};
 
@@ -479,13 +324,7 @@ function LinkedReusableBlock( {
 					title={ __( 'Reusable Block', 'presswow-miscellaneous' ) }
 					initialOpen
 				>
-					<div
-						style={ {
-							display: 'flex',
-							flexDirection: 'column',
-							gap: '16px',
-						} }
-					>
+					<Flex direction="column" gap={ 4 } align="stretch">
 						<SelectControl
 							label={ __(
 								'Linked block',
@@ -494,7 +333,10 @@ function LinkedReusableBlock( {
 							value={ String( refId ) }
 							options={ options }
 							onChange={ ( value ) =>
-								value && changeSource( parseInt( value, 10 ) )
+								value &&
+								setAttributes(
+									nextLinkedSource( parseInt( value, 10 ) )
+								)
 							}
 						/>
 						<Button
@@ -519,7 +361,7 @@ function LinkedReusableBlock( {
 								'presswow-miscellaneous'
 							) }
 						</p>
-					</div>
+					</Flex>
 				</PanelBody>
 			</InspectorControls>
 
@@ -527,15 +369,7 @@ function LinkedReusableBlock( {
 				<SelectControl
 					label={ __( 'HTML element', 'presswow-miscellaneous' ) }
 					value={ TagName }
-					options={ [
-						{ label: 'Default (<div>)', value: 'div' },
-						{ label: '<header>', value: 'header' },
-						{ label: '<main>', value: 'main' },
-						{ label: '<section>', value: 'section' },
-						{ label: '<article>', value: 'article' },
-						{ label: '<aside>', value: 'aside' },
-						{ label: '<footer>', value: 'footer' },
-					] }
+					options={ TAG_OPTIONS }
 					onChange={ ( tagName ) => setAttributes( { tagName } ) }
 				/>
 			</InspectorControls>
@@ -548,7 +382,7 @@ function LinkedReusableBlock( {
 					<Spinner />
 				</div>
 			) }
-			{ source.resolved && 0 === localBlocks.length && (
+			{ source.resolved && localBlocks.length === 0 && (
 				<div { ...blockProps }>
 					<Notice status="warning" isDismissible={ false }>
 						<Flex
@@ -577,46 +411,75 @@ function LinkedReusableBlock( {
 	);
 }
 
-/**
- * Block edit component.
- *
- * @param {Object}                          props               Block props.
- * @param {Object}                          props.attributes    Block attributes.
- * @param {(...args: unknown[]) => unknown} props.setAttributes Attribute setter.
- * @param {string}                          props.clientId      Block client ID.
- */
 function Edit( { attributes, setAttributes, clientId } ) {
-	const { ref, overrides } = attributes;
 	const currentPostId = useSelect(
 		( select ) => select( editorStore ).getCurrentPostId(),
 		[]
 	);
 	const { options, loading } = useReusableBlockOptions( currentPostId );
+	const blockProps = useBlockProps();
 
-	if ( ! ref ) {
+	if ( ! attributes.ref ) {
 		return (
-			<SelectPlaceholder
-				loading={ loading }
-				options={ options }
-				onSelect={ ( id ) => setAttributes( nextLinkedSource( id ) ) }
-			/>
+			<div { ...blockProps }>
+				<Placeholder
+					icon={ icon }
+					label={ __( 'Reusable Block', 'presswow-miscellaneous' ) }
+					instructions={ __(
+						'Select a reusable block to embed. It stays linked and updates when the source changes.',
+						'presswow-miscellaneous'
+					) }
+				>
+					{ loading ? (
+						<Spinner />
+					) : (
+						<SelectControl
+							label={ __(
+								'Reusable block',
+								'presswow-miscellaneous'
+							) }
+							hideLabelFromVision
+							value=""
+							options={ [
+								{
+									value: '',
+									label: options.length
+										? __(
+												'Select a reusable block…',
+												'presswow-miscellaneous'
+											)
+										: __(
+												'No reusable blocks found for this language',
+												'presswow-miscellaneous'
+											),
+									disabled: ! options.length,
+								},
+								...options,
+							] }
+							onChange={ ( value ) =>
+								value &&
+								setAttributes(
+									nextLinkedSource( parseInt( value, 10 ) )
+								)
+							}
+						/>
+					) }
+				</Placeholder>
+			</div>
 		);
 	}
 
 	return (
 		<LinkedReusableBlock
 			clientId={ clientId }
-			attributes={ { ...attributes, overrides: overrides || {} } }
+			attributes={ {
+				...attributes,
+				overrides: attributes.overrides || {},
+			} }
 			setAttributes={ setAttributes }
 			options={ options }
 		/>
 	);
 }
 
-registerBlockType( metadata.name, {
-	icon,
-	edit: Edit,
-	// Dynamic block: save no source markup. The server flattens a sole Group or
-	// Columns container and wraps every other non-empty source shape in a Group.
-	save: () => null,
-} );
+registerBlockType( metadata.name, { icon, edit: Edit, save: () => null } );

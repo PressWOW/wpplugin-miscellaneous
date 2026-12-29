@@ -2,10 +2,8 @@
 /**
  * Exclude Headline from TOC feature.
  *
- * Adds a toggle to the core Heading block's Advanced section that
- * marks individual headings for exclusion from the Table of Contents
- * block. Works both in the editor (custom TOC edit component) and on
- * the frontend (render_block filters).
+ * Adds an exclusion toggle to core/heading, overrides core/table-of-contents
+ * rendering to omit excluded headings, and generates deterministic frontend IDs.
  *
  * @package PressWOW\Miscellaneous\Features\TocExclude
  */
@@ -16,17 +14,15 @@ namespace PressWOW\Miscellaneous\Features\TocExclude;
 
 use PressWOW\Miscellaneous\Contracts\Admin_Feature_Interface;
 use PressWOW\Miscellaneous\Contracts\Feature_Interface;
+use PressWOW\Miscellaneous\Services\Assets;
 
 /**
  * Exclude Headline from TOC feature implementation.
  */
 class Feature implements Feature_Interface, Admin_Feature_Interface {
 
-	/**
-	 * Whether this feature registered its fallback core/table-of-contents block.
-	 *
-	 * @var bool
-	 */
+	private const HEADING_TAGS = array( 'H1', 'H2', 'H3', 'H4', 'H5', 'H6' );
+
 	private bool $fallback_toc_registered = false;
 
 	/**
@@ -36,11 +32,6 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 */
 	private array $used_heading_anchors = array();
 
-	/**
-	 * Post ID that the heading anchor tracking currently belongs to.
-	 *
-	 * @var int|null
-	 */
 	private ?int $heading_anchor_post_id = null;
 
 	/**
@@ -57,49 +48,76 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	}
 
 	/**
-	 * Override the render callback for core/table-of-contents regardless of who
-	 * registered it (Gutenberg plugin or our fallback). This ensures our PHP
-	 * template — which respects excludeFromToc — is always used for rendering.
+	 * Register admin-only hooks.
+	 *
+	 * @return void
+	 */
+	public function register_admin_hooks(): void {
+		add_action( 'enqueue_block_editor_assets', array( $this, 'enqueue_editor_assets' ) );
+	}
+
+	/**
+	 * Override the render callback for core/table-of-contents.
 	 *
 	 * @param mixed $args Block type arguments.
 	 * @param mixed $name Block type name.
 	 * @return mixed
 	 */
 	public function override_toc_block_render( mixed $args, mixed $name ): mixed {
-		if ( ! is_array( $args ) || 'core/table-of-contents' !== $name ) {
-			return $args;
+		if ( is_array( $args ) && 'core/table-of-contents' === $name ) {
+			$args['render_callback'] = array( $this, 'render_toc_block' );
 		}
-
-		$args['render_callback'] = array( $this, 'render_toc_block' );
 
 		return $args;
 	}
 
 	/**
-	 * Render the Table of Contents block.
-	 *
-	 * Delegates to the PHP template in the toc-block directory.
+	 * Render the Table of Contents block directly without output-buffering a template require.
 	 *
 	 * @param mixed $attributes Block attributes.
 	 * @param mixed $content    Inner block content.
 	 * @param mixed $block      Block instance.
-	 * @return string Rendered HTML.
+	 * @return string
 	 */
-	public function render_toc_block( mixed $attributes, mixed $content, mixed $block ): string {
-		$attributes = is_array( $attributes ) ? $attributes : array();
-		$content    = is_string( $content ) ? $content : '';
+	public function render_toc_block( mixed $attributes, mixed $content = '', mixed $block = null ): string {
+		unset( $content, $block );
 
-		ob_start();
-		require PWMISC_PATH . 'features/toc-exclude/toc-block/table-of-contents.php';
-		return (string) ob_get_clean();
+		return self::render_toc( is_array( $attributes ) ? $attributes : array() );
 	}
 
 	/**
-	 * Register the fallback TOC block when core/table-of-contents is not available.
+	 * Build the Table of Contents nav markup for the current post.
 	 *
-	 * This provides a Table of Contents block even without the Gutenberg plugin.
-	 * When the Gutenberg plugin is active, the core TOC block takes priority,
-	 * and our register_block_type_args filter injects our render callback into it.
+	 * @param array<string, mixed> $attributes Block attributes (`ordered`, `maxLevel`).
+	 * @return string
+	 */
+	public static function render_toc( array $attributes ): string {
+		$current_post = get_post();
+		if ( ! $current_post instanceof \WP_Post ) {
+			return '';
+		}
+
+		$ordered      = (bool) ( $attributes['ordered'] ?? true );
+		$max_level    = (int) ( $attributes['maxLevel'] ?? 6 );
+		$used_anchors = array();
+		$headings     = self::collect_headings( parse_blocks( $current_post->post_content ), $max_level, $used_anchors );
+		if ( array() === $headings ) {
+			return '';
+		}
+
+		$list_tag = $ordered ? 'ol' : 'ul';
+
+		return sprintf(
+			'<nav %s><%s>%s</%s></nav>',
+			get_block_wrapper_attributes(),
+			tag_escape( $list_tag ),
+			self::render_heading_list( self::nest_headings( $headings ), $list_tag ),
+			tag_escape( $list_tag )
+		);
+	}
+
+	/**
+	 * Register the fallback TOC block when core/table-of-contents is not registered.
 	 *
 	 * @return void
 	 */
@@ -113,59 +131,28 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	}
 
 	/**
-	 * Register admin-only hooks.
-	 *
-	 * @return void
-	 */
-	public function register_admin_hooks(): void {
-		add_action( 'enqueue_block_editor_assets', array( $this, 'enqueue_editor_assets' ) );
-	}
-
-	/**
 	 * Enqueue editor script.
 	 *
 	 * @return void
 	 */
 	public function enqueue_editor_assets(): void {
-		$asset_path = PWMISC_PATH . 'features/toc-exclude/build/editor/index.asset.php';
-
-		if ( ! file_exists( $asset_path ) ) {
-			return;
-		}
-
-		$asset = require $asset_path;
-
-		wp_enqueue_script(
-			'pwmisc-toc-exclude-editor',
-			PWMISC_URL . 'features/toc-exclude/build/editor/index.js',
-			$asset['dependencies'],
-			$asset['version'],
-			array(
-				'in_footer' => true,
-				'strategy'  => 'defer',
-			)
-		);
-
 		$should_register_fallback = $this->fallback_toc_registered
 		|| ! \WP_Block_Type_Registry::get_instance()->is_registered( 'core/table-of-contents' );
 
-		wp_add_inline_script(
+		Assets::enqueue_editor_script(
 			'pwmisc-toc-exclude-editor',
-			'window.pwmiscTocExclude = ' . (string) wp_json_encode(
-				array(
+			'toc-exclude',
+			array(
+				'object' => 'pwmiscTocExclude',
+				'data'   => array(
 					'shouldRegisterFallbackToc' => $should_register_fallback,
-				)
-			) . ';',
-			'before'
+				),
+			)
 		);
 	}
 
 	/**
-	 * Add TOC-related attributes to heading blocks on the frontend.
-	 *
-	 * Excluded headings get data-toc-exclude="true". Non-excluded headings
-	 * also receive a rendered id when the editor did not save one, so TOC
-	 * links have a target without modifying the stored block attributes.
+	 * Add TOC-related attributes and deterministic IDs to heading blocks on the frontend.
 	 *
 	 * @param mixed $block_content Rendered block HTML.
 	 * @param mixed $block         Parsed block data.
@@ -176,30 +163,31 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 			return $block_content;
 		}
 
-		$this->maybe_reset_heading_anchor_tracking_for_current_post();
+		$post_id = (int) get_the_ID();
+		if ( $this->heading_anchor_post_id !== $post_id ) {
+			$this->used_heading_anchors   = array();
+			$this->heading_anchor_post_id = $post_id;
+		}
 
-		$is_excluded = ! empty( $block['attrs']['excludeFromToc'] );
-		$processor   = new \WP_HTML_Tag_Processor( $block_content );
-
+		$processor = new \WP_HTML_Tag_Processor( $block_content );
 		if ( ! self::move_to_heading_tag( $processor ) ) {
 			return $block_content;
 		}
 
-		$existing_anchor = self::get_attribute_value( $processor->get_attribute( 'id' ) );
+		$is_excluded     = ! empty( $block['attrs']['excludeFromToc'] );
+		$existing_anchor = self::trim_attr( $processor->get_attribute( 'id' ) );
 
 		if ( '' !== $existing_anchor ) {
 			$this->used_heading_anchors[ $existing_anchor ] = true;
 		} else {
 			$explicit_anchor = self::get_block_anchor_attribute( $block );
-
 			if ( '' !== $explicit_anchor ) {
 				$processor->set_attribute( 'id', $explicit_anchor );
 				$this->used_heading_anchors[ $explicit_anchor ] = true;
 			} elseif ( ! $is_excluded ) {
 				$base_anchor = self::generate_heading_anchor( self::get_heading_text( $block, $block_content ) );
-
 				if ( '' !== $base_anchor ) {
-					$processor->set_attribute( 'id', $this->reserve_generated_heading_anchor( $base_anchor ) );
+					$processor->set_attribute( 'id', self::reserve_anchor( $base_anchor, $this->used_heading_anchors ) );
 				}
 			}
 		}
@@ -217,8 +205,7 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 * @return void
 	 */
 	public function reset_heading_anchor_tracking(): void {
-		$post_id = get_the_ID();
-
+		$post_id                      = get_the_ID();
 		$this->used_heading_anchors   = array();
 		$this->heading_anchor_post_id = $post_id ? $post_id : null;
 	}
@@ -238,44 +225,32 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	/**
 	 * Generate the base anchor for a heading from its visible text.
 	 *
-	 * @param string $content Heading text.
+	 * @param string $content Heading text or HTML.
 	 * @return string
 	 */
 	public static function generate_heading_anchor( string $content ): string {
-		$content = wp_strip_all_tags( $content );
-		$content = wp_specialchars_decode( $content, ENT_QUOTES );
-		$content = trim( $content );
+		$plain = self::normalize_heading_text( $content );
 
-		if ( '' === $content ) {
-			return '';
-		}
-
-		return sanitize_title( $content );
+		return '' !== $plain ? sanitize_title( $plain ) : '';
 	}
 
 	/**
 	 * Resolve the frontend anchor that should be used for a TOC heading.
 	 *
-	 * @param array<string, mixed>  $block        Parsed block data.
-	 * @param string                $block_html   Heading block HTML.
-	 * @param array<string, bool>   $used_anchors Anchors already used in this content render.
+	 * @param array<string, mixed> $block        Parsed block data.
+	 * @param string               $block_html   Heading block HTML.
+	 * @param array<string, bool>  $used_anchors Anchors already used in this content render.
 	 * @return string
 	 */
 	public static function resolve_heading_anchor( array $block, string $block_html, array &$used_anchors ): string {
-		$existing_anchor = self::get_existing_heading_anchor( $block, $block_html );
-
+		$existing_anchor = self::reserve_existing_heading_anchor( $block, $block_html, $used_anchors );
 		if ( '' !== $existing_anchor ) {
-			$used_anchors[ $existing_anchor ] = true;
 			return $existing_anchor;
 		}
 
 		$base_anchor = self::generate_heading_anchor( self::get_heading_text( $block, $block_html ) );
 
-		if ( '' === $base_anchor ) {
-			return '';
-		}
-
-		return self::reserve_anchor( $base_anchor, $used_anchors );
+		return '' !== $base_anchor ? self::reserve_anchor( $base_anchor, $used_anchors ) : '';
 	}
 
 	/**
@@ -287,13 +262,17 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 * @return string
 	 */
 	public static function reserve_existing_heading_anchor( array $block, string $block_html, array &$used_anchors ): string {
-		$existing_anchor = self::get_existing_heading_anchor( $block, $block_html );
-
-		if ( '' !== $existing_anchor ) {
-			$used_anchors[ $existing_anchor ] = true;
+		$anchor = self::get_block_anchor_attribute( $block );
+		if ( '' === $anchor ) {
+			$processor = new \WP_HTML_Tag_Processor( $block_html );
+			$anchor    = self::move_to_heading_tag( $processor ) ? self::trim_attr( $processor->get_attribute( 'id' ) ) : '';
 		}
 
-		return $existing_anchor;
+		if ( '' !== $anchor ) {
+			$used_anchors[ $anchor ] = true;
+		}
+
+		return $anchor;
 	}
 
 	/**
@@ -318,30 +297,101 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	}
 
 	/**
-	 * Reset heading tracking when the global post context changes.
+	 * Recursively collect non-excluded headings from parsed blocks.
 	 *
-	 * @return void
+	 * @param array<int, array<string, mixed>> $blocks       Parsed blocks.
+	 * @param int                              $max_level    Maximum heading level.
+	 * @param array<string, bool>              $used_anchors Anchors reserved during the walk.
+	 * @return array<int, array{content: string, level: int, anchor: string}>
 	 */
-	private function maybe_reset_heading_anchor_tracking_for_current_post(): void {
-		$post_id = get_the_ID();
-		$post_id = $post_id ? $post_id : 0;
+	private static function collect_headings( array $blocks, int $max_level, array &$used_anchors ): array {
+		$headings = array();
 
-		if ( $this->heading_anchor_post_id === $post_id ) {
-			return;
+		foreach ( $blocks as $block ) {
+			if ( 'core/heading' === ( $block['blockName'] ?? '' ) ) {
+				$level = (int) ( $block['attrs']['level'] ?? 2 );
+				$html  = is_string( $block['innerHTML'] ?? null ) ? $block['innerHTML'] : '';
+
+				if ( ! empty( $block['attrs']['excludeFromToc'] ) ) {
+					self::reserve_existing_heading_anchor( $block, $html, $used_anchors );
+				} else {
+					$content = self::normalize_heading_text( $html );
+					if ( '' !== $content ) {
+						$anchor = self::resolve_heading_anchor( $block, $html, $used_anchors );
+						if ( $level <= $max_level && '' !== $anchor ) {
+							$headings[] = array(
+								'content' => $content,
+								'level'   => $level,
+								'anchor'  => $anchor,
+							);
+						}
+					}
+				}
+			}
+
+			if ( ! empty( $block['innerBlocks'] ) && is_array( $block['innerBlocks'] ) ) {
+				array_push( $headings, ...self::collect_headings( $block['innerBlocks'], $max_level, $used_anchors ) );
+			}
 		}
 
-		$this->used_heading_anchors   = array();
-		$this->heading_anchor_post_id = $post_id;
+		return $headings;
 	}
 
 	/**
-	 * Reserve a generated heading anchor for the current render.
+	 * Convert a flat heading list into a nested tree.
 	 *
-	 * @param string $base_anchor Base anchor.
+	 * @param array<int, array{content: string, level: int, anchor: string}> $headings Flat heading list.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function nest_headings( array $headings ): array {
+		$result = array();
+		$stack  = array();
+
+		foreach ( $headings as $heading ) {
+			$entry = array(
+				'heading'  => $heading,
+				'children' => array(),
+			);
+
+			while ( array() !== $stack && $stack[ array_key_last( $stack ) ]['heading']['level'] >= $heading['level'] ) {
+				array_pop( $stack );
+			}
+
+			if ( array() === $stack ) {
+				$result[] = &$entry;
+			} else {
+				$stack[ array_key_last( $stack ) ]['children'][] = &$entry;
+			}
+
+			$stack[] = &$entry;
+			unset( $entry );
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Render nested heading nodes as HTML list items.
+	 *
+	 * @param array<int, array<string, mixed>> $nodes    Nested heading nodes.
+	 * @param string                           $list_tag List tag ('ol' or 'ul').
 	 * @return string
 	 */
-	private function reserve_generated_heading_anchor( string $base_anchor ): string {
-		return self::reserve_anchor( $base_anchor, $this->used_heading_anchors );
+	private static function render_heading_list( array $nodes, string $list_tag ): string {
+		$html = '';
+		foreach ( $nodes as $node ) {
+			$html .= sprintf(
+				'<li><a class="wp-block-table-of-contents__entry" href="#%s">%s</a>',
+				esc_attr( (string) $node['heading']['anchor'] ),
+				esc_html( (string) $node['heading']['content'] )
+			);
+			if ( array() !== $node['children'] ) {
+				$html .= '<' . $list_tag . '>' . self::render_heading_list( $node['children'], $list_tag ) . '</' . $list_tag . '>';
+			}
+			$html .= '</li>';
+		}
+
+		return $html;
 	}
 
 	/**
@@ -351,36 +401,7 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 * @return string
 	 */
 	private static function get_block_anchor_attribute( array $block ): string {
-		$anchor = $block['attrs']['anchor'] ?? '';
-
-		if ( ! is_string( $anchor ) ) {
-			return '';
-		}
-
-		return trim( $anchor );
-	}
-
-	/**
-	 * Get an explicit heading anchor from block attrs or rendered HTML.
-	 *
-	 * @param array<string, mixed> $block      Parsed block data.
-	 * @param string               $block_html Heading block HTML.
-	 * @return string
-	 */
-	private static function get_existing_heading_anchor( array $block, string $block_html ): string {
-		$block_anchor = self::get_block_anchor_attribute( $block );
-
-		if ( '' !== $block_anchor ) {
-			return $block_anchor;
-		}
-
-		$processor = new \WP_HTML_Tag_Processor( $block_html );
-
-		if ( ! self::move_to_heading_tag( $processor ) ) {
-			return '';
-		}
-
-		return self::get_attribute_value( $processor->get_attribute( 'id' ) );
+		return is_string( $block['attrs']['anchor'] ?? null ) ? trim( $block['attrs']['anchor'] ) : '';
 	}
 
 	/**
@@ -393,14 +414,17 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	private static function get_heading_text( array $block, string $block_html ): string {
 		$content = $block['innerHTML'] ?? $block_html;
 
-		if ( ! is_string( $content ) ) {
-			return '';
-		}
+		return is_string( $content ) ? self::normalize_heading_text( $content ) : '';
+	}
 
-		$content = wp_strip_all_tags( $content );
-		$content = wp_specialchars_decode( $content, ENT_QUOTES );
-
-		return trim( $content );
+	/**
+	 * Strip tags, decode entities, and trim heading content.
+	 *
+	 * @param string $content Raw heading HTML or text.
+	 * @return string
+	 */
+	private static function normalize_heading_text( string $content ): string {
+		return trim( wp_specialchars_decode( wp_strip_all_tags( $content ), ENT_QUOTES ) );
 	}
 
 	/**
@@ -410,10 +434,8 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 * @return bool
 	 */
 	private static function move_to_heading_tag( \WP_HTML_Tag_Processor $processor ): bool {
-		$heading_tags = array( 'H1', 'H2', 'H3', 'H4', 'H5', 'H6' );
-
 		while ( $processor->next_tag() ) {
-			if ( in_array( $processor->get_tag(), $heading_tags, true ) ) {
+			if ( in_array( $processor->get_tag(), self::HEADING_TAGS, true ) ) {
 				return true;
 			}
 		}
@@ -422,16 +444,12 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	}
 
 	/**
-	 * Normalize an HTML attribute value returned by WP_HTML_Tag_Processor.
+	 * Normalize a string attribute value returned by WP_HTML_Tag_Processor.
 	 *
 	 * @param string|bool|null $value Attribute value.
 	 * @return string
 	 */
-	private static function get_attribute_value( string|bool|null $value ): string {
-		if ( ! is_string( $value ) ) {
-			return '';
-		}
-
-		return trim( $value );
+	private static function trim_attr( string|bool|null $value ): string {
+		return is_string( $value ) ? trim( $value ) : '';
 	}
 }

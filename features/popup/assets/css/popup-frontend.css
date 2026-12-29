@@ -1,14 +1,23 @@
 /**
  * Popup Frontend Styles
  *
+ * Scoped design tokens and zero-specificity `:where()` defaults so themes can
+ * override via custom properties or ordinary selectors unless opted in.
  * BEM block: pwmisc-popup
  */
 
-/* ==========================================================================
-   Base Container
-   ========================================================================== */
-
 :where(.pwmisc-popup) {
+	--pwmisc-popup-z-index: 999998;
+	--pwmisc-popup-padding: 20px;
+	--pwmisc-popup-overlay-bg: rgba(0, 0, 0, 0.5);
+	--pwmisc-popup-bg: #fff;
+	--pwmisc-popup-radius: 8px;
+	--pwmisc-popup-shadow: 0 4px 24px rgba(0, 0, 0, 0.15);
+	--pwmisc-popup-max-width: 640px;
+	--pwmisc-popup-max-height: 90dvh;
+	--pwmisc-popup-close-size: 44px;
+	--pwmisc-popup-close-inset: 12px;
+
 	position: fixed;
 	inset: 0;
 	box-sizing: border-box;
@@ -22,8 +31,8 @@
 	color: inherit;
 	overflow: hidden;
 	display: none;
-	z-index: 999998;
-	padding: 20px;
+	z-index: var(--pwmisc-popup-z-index);
+	padding: var(--pwmisc-popup-padding);
 	pointer-events: none;
 	align-items: center;
 	justify-content: center;
@@ -37,32 +46,23 @@
 	background: transparent;
 }
 
-/* ==========================================================================
-   Overlay
-   ========================================================================== */
-
 :where(.pwmisc-popup__overlay) {
-	background-color: rgba(0, 0, 0, 0.5);
+	background-color: var(--pwmisc-popup-overlay-bg);
 	position: fixed;
 	inset: 0;
-	z-index: 999998;
+	z-index: var(--pwmisc-popup-z-index);
 	pointer-events: auto;
 }
 
-/* ==========================================================================
-   Inner Popup
-   ========================================================================== */
-
 :where(.pwmisc-popup__inner) {
 	position: relative;
-	z-index: 999999;
-	background: #fff;
-	border-radius: 8px;
-	box-shadow: 0 4px 24px rgba(0, 0, 0, 0.15);
-	max-width: 640px;
+	z-index: calc(var(--pwmisc-popup-z-index) + 1);
+	background: var(--pwmisc-popup-bg);
+	border-radius: var(--pwmisc-popup-radius);
+	box-shadow: var(--pwmisc-popup-shadow);
+	max-width: var(--pwmisc-popup-max-width);
 	min-width: 0;
-	max-height: 90vh;
-	max-height: 90dvh;
+	max-height: var(--pwmisc-popup-max-height);
 	height: fit-content;
 	display: flex;
 	flex-direction: column;
@@ -71,19 +71,15 @@
 	pointer-events: auto;
 }
 
-/* ==========================================================================
-   Close Button
-   ========================================================================== */
-
 :where(.pwmisc-popup__close) {
 	position: absolute;
-	top: 12px;
-	right: 12px;
+	top: var(--pwmisc-popup-close-inset);
+	right: var(--pwmisc-popup-close-inset);
 	background: transparent;
 	border: none;
 	cursor: pointer;
-	width: 44px;
-	height: 44px;
+	width: var(--pwmisc-popup-close-size);
+	height: var(--pwmisc-popup-close-size);
 	border-radius: 50%;
 	display: flex;
 	align-items: center;
@@ -100,12 +96,8 @@
 
 :where(.pwmisc-popup__inner:has(> .pwmisc-popup__close)) {
 	box-sizing: border-box;
-	padding-top: 68px;
+	padding-top: calc(var(--pwmisc-popup-close-size) + var(--pwmisc-popup-close-inset) * 2);
 }
-
-/* ==========================================================================
-   Content
-   ========================================================================== */
 
 :where(.pwmisc-popup__content) {
 	min-height: 0;
@@ -122,71 +114,53 @@
 	margin-bottom: 0;
 }
 
-/* ==========================================================================
-   Desktop Position Modifiers (≥769px)
-   ========================================================================== */
-
+/* Desktop overrides (≥769px) */
 @media (min-width: 769px) {
 
 	.pwmisc-popup--custom-width .pwmisc-popup__inner {
 		max-width: var(--pwmisc-popup-width);
 	}
 
-	.pwmisc-popup--pos-center {
-		align-items: center;
-		justify-content: center;
-	}
-
-	.pwmisc-popup--pos-top-left {
-		align-items: flex-start;
-		justify-content: flex-start;
-	}
-
-	.pwmisc-popup--pos-top-center {
-		align-items: flex-start;
-		justify-content: center;
-	}
-
+	.pwmisc-popup--pos-top-left,
+	.pwmisc-popup--pos-top-center,
 	.pwmisc-popup--pos-top-right {
 		align-items: flex-start;
-		justify-content: flex-end;
 	}
 
-	.pwmisc-popup--pos-middle-left {
-		align-items: center;
-		justify-content: flex-start;
-	}
-
-	.pwmisc-popup--pos-middle-center {
-		align-items: center;
-		justify-content: center;
-	}
-
+	.pwmisc-popup--pos-center,
+	.pwmisc-popup--pos-middle-left,
+	.pwmisc-popup--pos-middle-center,
 	.pwmisc-popup--pos-middle-right {
 		align-items: center;
-		justify-content: flex-end;
 	}
 
-	.pwmisc-popup--pos-bottom-left {
+	.pwmisc-popup--pos-bottom-left,
+	.pwmisc-popup--pos-bottom-center,
+	.pwmisc-popup--pos-bottom-right {
 		align-items: flex-end;
+	}
+
+	.pwmisc-popup--pos-top-left,
+	.pwmisc-popup--pos-middle-left,
+	.pwmisc-popup--pos-bottom-left {
 		justify-content: flex-start;
 	}
 
+	.pwmisc-popup--pos-center,
+	.pwmisc-popup--pos-top-center,
+	.pwmisc-popup--pos-middle-center,
 	.pwmisc-popup--pos-bottom-center {
-		align-items: flex-end;
 		justify-content: center;
 	}
 
+	.pwmisc-popup--pos-top-right,
+	.pwmisc-popup--pos-middle-right,
 	.pwmisc-popup--pos-bottom-right {
-		align-items: flex-end;
 		justify-content: flex-end;
 	}
 }
 
-/* ==========================================================================
-   Mobile (≤768px)
-   ========================================================================== */
-
+/* Mobile defaults and overrides (≤768px) */
 @media (max-width: 768px) {
 
 	:where(.pwmisc-popup) {
@@ -197,24 +171,24 @@
 	:where(.pwmisc-popup__inner) {
 		width: 100%;
 		max-width: 100%;
-		max-height: 80vh;
 		max-height: 80dvh;
 	}
 
-	/* Mobile position modifiers */
+	.pwmisc-popup--mobile-top,
+	.pwmisc-popup--mobile-middle,
+	.pwmisc-popup--mobile-bottom {
+		justify-content: center;
+	}
+
 	.pwmisc-popup--mobile-top {
 		align-items: flex-start;
-		justify-content: center;
 	}
 
 	.pwmisc-popup--mobile-middle {
 		align-items: center;
-		justify-content: center;
 	}
 
 	.pwmisc-popup--mobile-bottom {
 		align-items: flex-end;
-		justify-content: center;
 	}
-
 }

@@ -2,8 +2,8 @@
 /**
  * Clean Admin feature.
  *
- * Removes unnecessary WordPress admin UI elements like menus,
- * dashboard widgets, help tabs, admin bar nodes, and footer text.
+ * Removes unnecessary WordPress admin UI elements (menus, dashboard widgets,
+ * help tabs, admin bar nodes, collapse button, and footer text).
  *
  * @package PressWOW\Miscellaneous\Features\CleanAdmin
  */
@@ -20,42 +20,9 @@ use PressWOW\Miscellaneous\Contracts\Feature_Interface;
  */
 class Feature implements Feature_Interface, Admin_Feature_Interface {
 
-	/**
-	 * Admin menu slugs to remove.
-	 *
-	 * @var array<int, string>
-	 */
-	private const MENU_SLUGS = array(
-		'gutenberg',
-		'edit-comments.php',
-	);
-
-	/**
-	 * Admin bar node IDs to remove.
-	 *
-	 * @var array<int, string>
-	 */
-	private const ADMIN_BAR_NODES = array(
-		'wp-logo',
-		'comments',
-		'new-content',
-		'updates',
-		'autoptimize',
-		'redis-cache',
-		'duplicate-post',
-	);
-
-	/**
-	 * Dashboard widget IDs to remove.
-	 *
-	 * @var array<int, string>
-	 */
-	private const DASHBOARD_WIDGETS = array(
-		'dashboard_quick_press',
-		'dashboard_primary',
-		'dashboard_site_health',
-		'dashboard_activity',
-	);
+	private const MENU_SLUGS        = array( 'gutenberg', 'edit-comments.php' );
+	private const ADMIN_BAR_NODES   = array( 'wp-logo', 'comments', 'new-content', 'updates', 'autoptimize', 'redis-cache', 'duplicate-post' );
+	private const DASHBOARD_WIDGETS = array( 'dashboard_quick_press', 'dashboard_primary', 'dashboard_site_health', 'dashboard_activity' );
 
 	/**
 	 * Register WordPress hooks.
@@ -75,19 +42,14 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 		add_action( 'admin_menu', array( $this, 'remove_admin_menus' ), 999 );
 		add_action( 'wp_dashboard_setup', array( $this, 'remove_dashboard_widgets' ) );
 		add_action( 'admin_head', array( $this, 'remove_help_tabs' ) );
+		add_action( 'admin_head', array( $this, 'hide_collapse_button' ) );
 		add_filter( 'admin_footer_text', '__return_empty_string' );
 		add_filter( 'update_footer', '__return_empty_string', 11 );
-
-		// Remove the welcome panel.
 		remove_action( 'welcome_panel', 'wp_welcome_panel' );
 
-		// Disable file editor.
 		if ( ! defined( 'DISALLOW_FILE_EDIT' ) ) {
 			define( 'DISALLOW_FILE_EDIT', true );
 		}
-
-		// Hide the collapse sidebar button.
-		add_action( 'admin_head', array( $this, 'hide_collapse_button' ) );
 	}
 
 	/**
@@ -111,7 +73,6 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 		if ( ! $admin_bar instanceof \WP_Admin_Bar ) {
 			return;
 		}
-
 		foreach ( self::ADMIN_BAR_NODES as $node_id ) {
 			$admin_bar->remove_node( $node_id );
 		}
@@ -135,13 +96,7 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 * @return void
 	 */
 	public function remove_help_tabs(): void {
-		$screen = get_current_screen();
-
-		if ( ! $screen ) {
-			return;
-		}
-
-		$screen->remove_help_tabs();
+		get_current_screen()?->remove_help_tabs();
 	}
 
 	/**

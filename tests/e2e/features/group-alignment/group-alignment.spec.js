@@ -4,20 +4,23 @@
  * @package
  */
 
-const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 const {
 	activateMiscellaneous,
+	expect,
 	resetMiscellaneousState,
+	savePost,
+	test,
 } = require( '../helpers' );
 
 test.describe( 'Group Alignment', () => {
 	test.beforeEach( async ( { requestUtils } ) => {
 		await activateMiscellaneous( requestUtils );
-		resetMiscellaneousState();
-		await requestUtils.deleteAllPosts();
+		await resetMiscellaneousState( requestUtils, {
+			delete_post_types: [ 'post' ],
+		} );
 	} );
 
-	test( 'persists side-alignment width and renders the frontend style', async ( {
+	test( 'persists side-alignment width in the editor and renders the frontend style', async ( {
 		page,
 		admin,
 		editor,
@@ -39,9 +42,12 @@ test.describe( 'Group Alignment', () => {
 				},
 			],
 		} );
-		await page.evaluate( async () => {
-			await window.wp.data.dispatch( 'core/editor' ).savePost();
-		} );
+		await editor.openDocumentSettingsSidebar();
+		await expect(
+			page.getByRole( 'slider', { name: 'Width' } )
+		).toBeVisible();
+
+		await savePost( page );
 
 		const published = await requestUtils.rest( {
 			method: 'POST',

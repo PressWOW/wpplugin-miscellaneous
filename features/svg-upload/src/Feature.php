@@ -2,8 +2,7 @@
 /**
  * SVG Upload feature.
  *
- * Enables SVG file uploads with automatic sanitization
- * and proper media library integration.
+ * Enables SVG file uploads with automatic sanitization and media library support.
  *
  * @package PressWOW\Miscellaneous\Features\SvgUpload
  */
@@ -12,9 +11,9 @@ declare( strict_types=1 );
 
 namespace PressWOW\Miscellaneous\Features\SvgUpload;
 
+use enshrined\svgSanitize\Sanitizer;
 use PressWOW\Miscellaneous\Contracts\Admin_Feature_Interface;
 use PressWOW\Miscellaneous\Contracts\Feature_Interface;
-use enshrined\svgSanitize\Sanitizer;
 
 /**
  * SVG Upload feature implementation.
@@ -23,8 +22,6 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 
 	/**
 	 * Lazily instantiated sanitizer.
-	 *
-	 * @var Sanitizer|null
 	 */
 	private ?Sanitizer $sanitizer = null;
 
@@ -50,21 +47,16 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 */
 	public function register_admin_hooks(): void {
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_admin_css' ) );
-		add_action( 'admin_footer', array( $this, 'render_media_library_svg_fix' ) );
 	}
 
 	/**
-	 * Add SVG MIME type for all users who can upload files.
+	 * Add SVG MIME type for users who can upload files.
 	 *
 	 * @param mixed $mimes Allowed MIME types.
 	 * @return mixed
 	 */
 	public function add_svg_mime_type( mixed $mimes ): mixed {
-		if ( ! is_array( $mimes ) ) {
-			return $mimes;
-		}
-
-		if ( current_user_can( 'upload_files' ) ) {
+		if ( is_array( $mimes ) && current_user_can( 'upload_files' ) ) {
 			$mimes['svg'] = 'image/svg+xml';
 		}
 
@@ -74,9 +66,6 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	/**
 	 * Fix WordPress file type validation for SVG files.
 	 *
-	 * WordPress may fail to identify SVG files correctly. This ensures
-	 * the extension and MIME type are properly set.
-	 *
 	 * @param mixed $checked  File check result.
 	 * @param mixed $file     Full path to the file.
 	 * @param mixed $filename The name of the file.
@@ -85,14 +74,11 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 */
 	public function fix_file_type_check( mixed $checked, mixed $file, mixed $filename, mixed $mimes ): mixed {
 		unset( $file );
-
 		if ( ! is_array( $checked ) || ! empty( $checked['type'] ) || ! is_string( $filename ) ) {
 			return $checked;
 		}
 
-		$allowed_mimes = is_array( $mimes ) ? $mimes : null;
-		$filetype      = wp_check_filetype( $filename, $allowed_mimes );
-
+		$filetype = wp_check_filetype( $filename, is_array( $mimes ) ? $mimes : null );
 		if ( 'svg' === $filetype['ext'] && 'image/svg+xml' === $filetype['type'] ) {
 			$checked['ext']             = 'svg';
 			$checked['type']            = 'image/svg+xml';
@@ -103,7 +89,7 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	}
 
 	/**
-	 * Validate and sanitize SVG files on upload.
+	 * Validate and sanitize SVG files on upload in a single file read.
 	 *
 	 * @param mixed $file Upload data.
 	 * @return mixed
@@ -113,36 +99,31 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 			return $file;
 		}
 
-		$name      = is_string( $file['name'] ?? null ) ? $file['name'] : '';
-		$extension = strtolower( pathinfo( $name, PATHINFO_EXTENSION ) );
-
-		if ( 'svg' !== $extension ) {
+		$name = is_string( $file['name'] ?? null ) ? $file['name'] : '';
+		if ( 'svg' !== strtolower( pathinfo( $name, PATHINFO_EXTENSION ) ) ) {
 			return $file;
 		}
 
 		$file_path = is_string( $file['tmp_name'] ?? null ) ? $file['tmp_name'] : '';
-
 		if ( '' === $file_path || ! file_exists( $file_path ) ) {
 			return $file;
 		}
 
-		if ( ! $this->is_valid_svg( $file_path ) ) {
-			$file['error'] = __( 'File is not a valid SVG.', 'presswow-miscellaneous' );
-			return $file;
-		}
-
-		$sanitizer = $this->get_sanitizer();
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads the uploaded local SVG file for sanitization.
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads the uploaded local SVG once for validation and sanitization.
 		$dirty = file_get_contents( $file_path );
-
 		if ( false === $dirty ) {
 			$file['error'] = __( 'Unable to read SVG file for sanitization.', 'presswow-miscellaneous' );
 			return $file;
 		}
 
+		if ( ! $this->is_valid_svg( $file_path, $dirty ) ) {
+			$file['error'] = __( 'File is not a valid SVG.', 'presswow-miscellaneous' );
+			return $file;
+		}
+
+		$sanitizer = $this->sanitizer ??= new Sanitizer();
 		$sanitizer->removeRemoteReferences( true );
 		$clean = $sanitizer->sanitize( $dirty );
-
 		if ( false === $clean ) {
 			$file['error'] = __( 'SVG could not be sanitized for security reasons.', 'presswow-miscellaneous' );
 			return $file;
@@ -160,28 +141,23 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	/**
 	 * Generate attachment metadata for SVG files.
 	 *
-	 * Extracts width and height from the SVG and populates the
-	 * metadata array so WordPress treats it like a proper image.
-	 *
 	 * @param mixed $metadata      Attachment metadata.
 	 * @param mixed $attachment_id Attachment ID.
 	 * @return mixed
 	 */
 	public function generate_metadata( mixed $metadata, mixed $attachment_id ): mixed {
 		$attachment_id = is_scalar( $attachment_id ) ? absint( $attachment_id ) : 0;
-
 		if ( 0 === $attachment_id || 'image/svg+xml' !== get_post_mime_type( $attachment_id ) ) {
 			return $metadata;
 		}
 
-		$svg_path   = get_attached_file( $attachment_id );
-		$upload_dir = wp_upload_dir();
-
+		$svg_path = get_attached_file( $attachment_id );
 		if ( ! is_string( $svg_path ) || '' === $svg_path || ! file_exists( $svg_path ) ) {
 			return $metadata;
 		}
 
 		$dimensions = $this->get_svg_dimensions( $svg_path );
+		$upload_dir = wp_upload_dir();
 
 		return array(
 			'width'  => $dimensions['width'],
@@ -194,8 +170,6 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	/**
 	 * Disable srcset for SVG images.
 	 *
-	 * SVGs scale infinitely so responsive image sources are unnecessary.
-	 *
 	 * @param mixed $sources Image sources.
 	 * @return mixed
 	 */
@@ -205,12 +179,9 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 		}
 
 		$first = reset( $sources );
-
 		if ( is_array( $first ) && is_string( $first['url'] ?? null ) ) {
 			$path = wp_parse_url( $first['url'], PHP_URL_PATH );
-			$path = is_string( $path ) ? $path : $first['url'];
-
-			if ( 'svg' === strtolower( pathinfo( $path, PATHINFO_EXTENSION ) ) ) {
+			if ( 'svg' === strtolower( pathinfo( is_string( $path ) ? $path : $first['url'], PATHINFO_EXTENSION ) ) ) {
 				return array();
 			}
 		}
@@ -229,17 +200,15 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 */
 	public function dimension_fallback( mixed $image, mixed $attachment_id, mixed $size = '', mixed $icon = false ): mixed {
 		unset( $size, $icon );
-
 		$attachment_id = is_scalar( $attachment_id ) ? absint( $attachment_id ) : 0;
-
 		if ( ! is_array( $image ) || 0 === $attachment_id || 'image/svg+xml' !== get_post_mime_type( $attachment_id ) ) {
 			return $image;
 		}
 
-		if ( isset( $image[1] ) && 0 === $image[1] ) {
+		if ( 0 === ( $image[1] ?? null ) ) {
 			$image[1] = 1;
 		}
-		if ( isset( $image[2] ) && 0 === $image[2] ) {
+		if ( 0 === ( $image[2] ?? null ) ) {
 			$image[2] = 1;
 		}
 
@@ -247,10 +216,7 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	}
 
 	/**
-	 * Add SVG dimensions and URL to attachment JS data.
-	 *
-	 * This enables the media library to display SVG thumbnails
-	 * in both grid and detail views.
+	 * Add SVG dimensions and URL to attachment JS data for media library previews.
 	 *
 	 * @param mixed $response   Attachment response data.
 	 * @param mixed $attachment Attachment post object.
@@ -258,11 +224,7 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 * @return mixed
 	 */
 	public function prepare_svg_for_js( mixed $response, mixed $attachment, mixed $meta ): mixed {
-		if ( ! is_array( $response ) || ! $attachment instanceof \WP_Post ) {
-			return $response;
-		}
-
-		if ( 'image/svg+xml' !== ( $response['mime'] ?? '' ) || ! empty( $response['sizes'] ) ) {
+		if ( ! is_array( $response ) || ! $attachment instanceof \WP_Post || 'image/svg+xml' !== ( $response['mime'] ?? '' ) || ! empty( $response['sizes'] ) ) {
 			return $response;
 		}
 
@@ -276,11 +238,9 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 			);
 		} else {
 			$svg_path = get_attached_file( $attachment->ID );
-
 			if ( ! is_string( $svg_path ) || '' === $svg_path || ! file_exists( $svg_path ) ) {
 				return $response;
 			}
-
 			$dimensions = $this->get_svg_dimensions( $svg_path );
 		}
 
@@ -307,108 +267,32 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 			return;
 		}
 
-		wp_enqueue_style(
-			'pwmisc-svg-admin',
-			plugins_url( 'features/svg-upload/assets/css/svg-admin.css', PWMISC_FILE ),
-			array(),
-			PWMISC_VERSION
-		);
+		wp_enqueue_style( 'pwmisc-svg-admin', PWMISC_URL . 'features/svg-upload/assets/css/svg-admin.css', array(), PWMISC_VERSION );
 	}
 
 	/**
-	 * Render a small script to fix SVG display in the media library grid.
-	 *
-	 * The WordPress media library Backbone template does not handle SVGs
-	 * natively in the grid view. This overrides the Attachment template
-	 * to show SVGs with object-fit: contain.
-	 *
-	 * @return void
-	 */
-	public function render_media_library_svg_fix(): void {
-		$screen = get_current_screen();
-
-		if ( ! $screen || ! in_array( $screen->base, array( 'post', 'upload', 'media', 'site-editor', 'customize' ), true ) ) {
-			return;
-		}
-
-		?>
-		<script>
-		( function() {
-			/**
-			 * Override the canEmbed check so SVGs are treated as images
-			 * and use object-fit: contain via CSS for proper display.
-			 */
-			if ( typeof wp !== 'undefined' && wp.media && wp.media.view && wp.media.view.Attachment ) {
-				var originalRender = wp.media.view.Attachment.prototype.render;
-				wp.media.view.Attachment.prototype.render = function() {
-					originalRender.apply( this, arguments );
-					if ( this.model && this.model.get( 'subtype' ) === 'svg+xml' ) {
-						var img = this.el.querySelector( '.thumbnail' );
-						if ( img ) {
-							img.src = this.model.get( 'url' );
-							img.classList.add( 'pwmisc-svg-thumbnail' );
-						}
-						var detailImg = this.el.querySelector( '.details-image' );
-						if ( detailImg ) {
-							detailImg.src = this.model.get( 'url' );
-							detailImg.classList.add( 'pwmisc-svg-detail' );
-						}
-					}
-					return this;
-				};
-			}
-		} )();
-		</script>
-		<?php
-	}
-
-	/**
-	 * Get the sanitizer instance (lazy initialization).
-	 *
-	 * @return Sanitizer
-	 */
-	private function get_sanitizer(): Sanitizer {
-		if ( null === $this->sanitizer ) {
-			$this->sanitizer = new Sanitizer();
-		}
-
-		return $this->sanitizer;
-	}
-
-	/**
-	 * Validate that a file is actually an SVG.
-	 *
-	 * Checks MIME type via fileinfo and verifies SVG XML structure.
+	 * Validate that an uploaded file has an allowed XML/SVG MIME type and root <svg> markup.
 	 *
 	 * @param string $file_path Path to the file.
+	 * @param string $content   Already-read file contents.
 	 * @return bool
 	 */
-	private function is_valid_svg( string $file_path ): bool {
+	private function is_valid_svg( string $file_path, string $content ): bool {
 		$finfo = finfo_open( FILEINFO_MIME_TYPE );
-
 		if ( false === $finfo ) {
 			return false;
 		}
 
-		$real_mime = finfo_file( $finfo, $file_path );
-
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads the uploaded local SVG file for validation.
-		$content = file_get_contents( $file_path );
-
-		if ( false === $content ) {
-			return false;
-		}
-
-		$is_svg_content = (bool) preg_match( '/^[\s\n]*(?:<\?xml[^>]*>\s*)?(?:<!--.*?-->\s*)*(?:<!DOCTYPE[^>]*>\s*)?(?:<!--.*?-->\s*)*<svg[^>]*>/is', $content )
-		&& str_contains( $content, '</svg>' );
-
+		$real_mime   = finfo_file( $finfo, $file_path );
 		$valid_mimes = array( 'image/svg+xml', 'image/svg', 'text/plain', 'text/html', 'application/xml', 'text/xml' );
 
-		return $is_svg_content && in_array( $real_mime, $valid_mimes, true );
+		return in_array( $real_mime, $valid_mimes, true )
+		&& str_contains( $content, '</svg>' )
+		&& (bool) preg_match( '/^[\s\n]*(?:<\?xml[^>]*>\s*)?(?:<!--.*?-->\s*)*(?:<!DOCTYPE[^>]*>\s*)?(?:<!--.*?-->\s*)*<svg[^>]*>/is', $content );
 	}
 
 	/**
-	 * Extract dimensions from an SVG file.
+	 * Extract width and height dimensions from an SVG file.
 	 *
 	 * @param string $file_path Path to the SVG file.
 	 * @return array{width: int, height: int}
@@ -419,9 +303,8 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 			'height' => 0,
 		);
 
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads the uploaded local SVG file for dimensions.
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads the local SVG file for dimensions.
 		$content = file_get_contents( $file_path );
-
 		if ( false === $content ) {
 			return $default;
 		}

@@ -1,24 +1,22 @@
 /**
  * Group Alignment — Frontend Styles
  *
- * Float styles for the Group block when aligned left or right.
- * Uses logical properties for RTL compatibility.
+ * Zero-specificity `:where()` defaults for side-aligned Group blocks with
+ * logical properties for RTL compatibility.
  */
 
-.wp-block-group.alignleft {
-	float: left;
+:where(.wp-block-group.alignleft),
+:where(.wp-block-group.alignright) {
+	margin-block: 0 1em;
 	max-width: 50%;
-	margin-inline-start: 0;
-	margin-inline-end: 2em;
-	margin-block-start: 0;
-	margin-block-end: 1em;
 }
 
-.wp-block-group.alignright {
+:where(.wp-block-group.alignleft) {
+	float: left;
+	margin-inline: 0 2em;
+}
+
+:where(.wp-block-group.alignright) {
 	float: right;
-	max-width: 50%;
-	margin-inline-start: 2em;
-	margin-inline-end: 0;
-	margin-block-start: 0;
-	margin-block-end: 1em;
+	margin-inline: 2em 0;
 }

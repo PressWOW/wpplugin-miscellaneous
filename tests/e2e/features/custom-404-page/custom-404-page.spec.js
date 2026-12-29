@@ -4,18 +4,20 @@
  * @package
  */
 
-const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 const {
 	activateMiscellaneous,
+	expect,
 	resetMiscellaneousState,
 	setFeatureSettings,
+	test,
 } = require( '../helpers' );
 
 test.describe( 'Custom 404 Page', () => {
 	test.beforeEach( async ( { requestUtils } ) => {
 		await activateMiscellaneous( requestUtils );
-		resetMiscellaneousState();
-		await requestUtils.deleteAllPages();
+		await resetMiscellaneousState( requestUtils, {
+			delete_post_types: [ 'page' ],
+		} );
 	} );
 
 	test( 'serves the selected page at the missing URL with a 404 status', async ( {

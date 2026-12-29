@@ -10,11 +10,9 @@ declare( strict_types=1 );
 namespace PressWOW\Miscellaneous\Tests\Features\AdminOverflowMenu;
 
 use PressWOW\Miscellaneous\Features\AdminOverflowMenu\Feature;
-use PressWOW\Miscellaneous\Tests\Support\Invokes_Private_Methods;
 use WP_UnitTestCase;
 
 final class AdminOverflowMenuTest extends WP_UnitTestCase {
-	use Invokes_Private_Methods;
 
 	private array $original_menu;
 
@@ -39,10 +37,13 @@ final class AdminOverflowMenuTest extends WP_UnitTestCase {
 		global $menu;
 		$menu = $this->original_menu;
 		delete_option( 'pwmisc_feature_admin_overflow_menu_settings' );
+		wp_dequeue_script( 'pwmisc-admin-overflow-menu' );
+		wp_deregister_script( 'pwmisc-admin-overflow-menu' );
+		wp_dequeue_style( 'pwmisc-admin-overflow-menu' );
 		parent::tearDown();
 	}
 
-	public function test_print_fouc_style_hides_inactive_overflow_items(): void {
+	public function test_print_fouc_style_hides_only_inactive_overflow_items(): void {
 		global $parent_file;
 		set_current_screen( 'dashboard' );
 		$parent_file = 'edit.php';
@@ -54,20 +55,34 @@ final class AdminOverflowMenuTest extends WP_UnitTestCase {
 		self::assertStringContainsString( 'pwmisc-overflow-initial', $html );
 		self::assertStringContainsString( '#adminmenu > li#menu-tools', $html );
 		self::assertStringNotContainsString( '#adminmenu > li#menu-posts', $html );
+
+		update_option(
+			'pwmisc_feature_admin_overflow_menu_settings',
+			array( 'pwmisc_admin_overflow_menu_items' => array( 'edit.php' ) )
+		);
+		ob_start();
+		( new Feature() )->print_fouc_style();
+		self::assertSame( '', (string) ob_get_clean() );
 	}
 
-	public function test_reposition_active_overflow_item_moves_current_menu_item_to_bottom(): void {
+	public function test_reposition_active_overflow_item_moves_current_item_and_ignores_missing(): void {
 		global $menu, $parent_file;
 		set_current_screen( 'dashboard' );
-		$parent_file = 'tools.php';
 
-		( new Feature() )->reposition_active_overflow_item();
+		$feature     = new Feature();
+		$parent_file = 'missing.php';
+		$before      = $menu;
+		$feature->reposition_active_overflow_item();
+		self::assertSame( $before, $menu );
+
+		$parent_file = 'tools.php';
+		$feature->reposition_active_overflow_item();
 
 		self::assertArrayNotHasKey( 20, $menu );
 		self::assertSame( 'tools.php', $menu[899][2] );
 	}
 
-	public function test_enqueue_assets_localizes_overflow_state_and_private_empty_branches(): void {
+	public function test_enqueue_assets_localizes_overflow_state_and_handles_invalid_or_empty_configs(): void {
 		global $menu, $parent_file;
 		set_current_screen( 'dashboard' );
 		$parent_file = 'edit.php';
@@ -78,41 +93,14 @@ final class AdminOverflowMenuTest extends WP_UnitTestCase {
 
 		self::assertTrue( wp_style_is( 'pwmisc-admin-overflow-menu', 'enqueued' ) );
 		self::assertTrue( wp_script_is( 'pwmisc-admin-overflow-menu', 'enqueued' ) );
-		self::assertSame( 'menu-posts', $this->invoke_private( $feature, 'get_active_overflow_id', array( array( 'menu-posts' => 'edit.php' ) ) ) );
+		$localized = (string) wp_scripts()->get_data( 'pwmisc-admin-overflow-menu', 'data' );
+		self::assertStringContainsString( '"activeId":"menu-posts"', $localized );
+		self::assertStringContainsString( '"menu-tools"', $localized );
 
+		wp_dequeue_script( 'pwmisc-admin-overflow-menu' );
 		update_option( 'pwmisc_feature_admin_overflow_menu_settings', array( 'pwmisc_admin_overflow_menu_items' => 'not-array' ) );
-		self::assertSame( array(), $this->invoke_private( $feature, 'get_overflow_slugs' ) );
-
-		$menu = array();
-		self::assertSame( array(), $this->invoke_private( $feature, 'get_overflow_element_ids' ) );
-		self::assertSame( '', $this->invoke_private( $feature, 'build_fouc_css' ) );
-	}
-
-	public function test_overflow_menu_noops_when_active_item_or_hide_selectors_are_missing(): void {
-		global $menu, $parent_file;
-		set_current_screen( 'dashboard' );
-
-		$feature     = new Feature();
-		$parent_file = 'missing.php';
-
-		$before = $menu;
-		$feature->reposition_active_overflow_item();
-		self::assertSame( $before, $menu );
-
-		ob_start();
-		$feature->print_fouc_style();
-		self::assertStringContainsString( 'menu-posts', (string) ob_get_clean() );
-
-		update_option(
-			'pwmisc_feature_admin_overflow_menu_settings',
-			array( 'pwmisc_admin_overflow_menu_items' => array( 'edit.php' ) )
-		);
-		$parent_file = 'edit.php';
-
-		self::assertSame( '', $this->invoke_private( $feature, 'build_fouc_css' ) );
-		ob_start();
-		$feature->print_fouc_style();
-		self::assertSame( '', (string) ob_get_clean() );
+		( new Feature() )->enqueue_assets();
+		self::assertFalse( wp_script_is( 'pwmisc-admin-overflow-menu', 'enqueued' ) );
 
 		$menu = array(
 			2 => array( '', 'read', 'empty.php', '', 'menu-top', 'menu-empty', '' ),
@@ -122,7 +110,11 @@ final class AdminOverflowMenuTest extends WP_UnitTestCase {
 			'pwmisc_feature_admin_overflow_menu_settings',
 			array( 'pwmisc_admin_overflow_menu_items' => array( 'empty.php', 'no-id.php' ) )
 		);
-
-		self::assertSame( array( 'menu-empty' => 'empty.php' ), $this->invoke_private( $feature, 'get_overflow_element_ids' ) );
+		$parent_file = 'other.php';
+		ob_start();
+		( new Feature() )->print_fouc_style();
+		$html = (string) ob_get_clean();
+		self::assertStringContainsString( '#menu-empty', $html );
+		self::assertStringNotContainsString( 'no-id', $html );
 	}
 }

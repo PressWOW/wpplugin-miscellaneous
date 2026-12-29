@@ -4,18 +4,20 @@
  * @package
  */
 
-const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 const {
 	activateMiscellaneous,
+	expect,
 	resetMiscellaneousState,
 	setFeatureSettings,
+	test,
 } = require( '../helpers' );
 
 test.describe( 'Tab Away Message', () => {
 	test.beforeEach( async ( { requestUtils } ) => {
 		await activateMiscellaneous( requestUtils );
-		resetMiscellaneousState();
-		await requestUtils.deleteAllPosts();
+		await resetMiscellaneousState( requestUtils, {
+			delete_post_types: [ 'post' ],
+		} );
 	} );
 
 	test( 'changes and restores the tab title using saved settings', async ( {

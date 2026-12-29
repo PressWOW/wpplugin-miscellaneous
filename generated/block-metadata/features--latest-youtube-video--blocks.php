@@ -23,6 +23,7 @@ return array(
 			'latest',
 			'embed',
 		),
+		'textdomain'   => 'presswow-miscellaneous',
 		'editorScript' => 'file:../../build/editor/index.js',
 		'render'       => 'file:./latest-youtube-video.php',
 		'attributes'   => array(

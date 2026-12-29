@@ -1,34 +1,37 @@
 /**
- * Page Ordering — drag-and-drop styles.
+ * Page Ordering — drag-and-drop and floating arrow control styles.
  *
  * @package PressWOW\Miscellaneous\Features\PageOrdering
  */
 
-/* Draggable rows get a move cursor. */
-.wp-list-table .ui-sortable tr {
+.pwmisc-po-table tbody.pwmisc-po-sortable > tr.iedit {
 	cursor: move;
 }
 
-/* During AJAX update and inline edit, reset cursor. */
-.wp-list-table .pwmisc-po-updating tr,
-.wp-list-table .ui-sortable tr.inline-editor {
+.pwmisc-po-table tbody.pwmisc-po-updating > tr,
+.pwmisc-po-table tbody.pwmisc-po-sortable > tr.inline-editor {
 	cursor: default;
 }
 
-/* Drop target placeholder. */
-.wp-list-table .ui-sortable-placeholder {
+.pwmisc-po-is-dragging {
+	user-select: none;
+}
+
+.pwmisc-po-placeholder {
 	background: var(--wpds-color-background-surface-neutral-weak);
 	outline: 1px dashed var(--wpds-color-stroke-surface-neutral-strong);
-	visibility: visible !important;
 }
 
-/* Row being dragged. */
-.wp-list-table .ui-sortable-helper {
+.pwmisc-po-placeholder > td {
+	padding: 0;
+}
+
+.pwmisc-po-dragging {
 	background-color: var(--wpds-color-background-surface-neutral-strong);
 	outline: 1px solid var(--wpds-color-stroke-surface-neutral);
+	opacity: 0.85;
 }
 
-/* Spinner in the checkbox column during update. */
 .pwmisc-po-updating-row .check-column {
 	background-position: 9px 9px;
 	display: table-cell;
@@ -36,12 +39,10 @@
 	margin: 0;
 }
 
-/* Hide checkbox while updating. */
 .pwmisc-po-updating-row .check-column input {
 	visibility: hidden;
 }
 
-/* The title cell anchors controls without changing the table layout. */
 .pwmisc-po-table .pwmisc-po-title-cell {
 	position: relative;
 }
@@ -67,7 +68,8 @@
 	top: 100%;
 }
 
-.pwmisc-po-updating .pwmisc-po-controls {
+.pwmisc-po-updating .pwmisc-po-controls,
+.pwmisc-po-table tbody:has(> tr:hover) > tr:focus-within:not(:hover) .pwmisc-po-controls {
 	opacity: 0;
 	pointer-events: none;
 }
@@ -76,12 +78,6 @@
 .pwmisc-po-table tbody:not(.pwmisc-po-updating) tr:focus-within .pwmisc-po-controls {
 	opacity: 1;
 	pointer-events: auto;
-}
-
-/* A hovered row takes visual priority over focus retained in another row. */
-.pwmisc-po-table tbody:has(> tr:hover) > tr:focus-within:not(:hover) .pwmisc-po-controls {
-	opacity: 0;
-	pointer-events: none;
 }
 
 .pwmisc-po-button.button.button-small {
@@ -115,23 +111,10 @@
 	outline-offset: 1px;
 }
 
-.pwmisc-po-button .dashicons {
-	font-size: 16px;
+.pwmisc-po-button svg {
+	display: block;
 	height: 16px;
-	line-height: 16px;
 	width: 16px;
-}
-
-.pwmisc-po-button[data-pwmisc-po-action="top"] .dashicons,
-.pwmisc-po-button[data-pwmisc-po-action="bottom"] .dashicons {
-	left: 7px;
-	position: absolute;
-	top: 4px;
-}
-
-.pwmisc-po-button[data-pwmisc-po-action="top"] .dashicons + .dashicons,
-.pwmisc-po-button[data-pwmisc-po-action="bottom"] .dashicons + .dashicons {
-	top: 11px;
 }
 
 .pwmisc-po-table tr.pwmisc-po-moved > th,

@@ -4,17 +4,18 @@
  * @package
  */
 
-const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 const {
 	activateMiscellaneous,
+	expect,
 	openFeatureSettings,
 	resetMiscellaneousState,
+	test,
 } = require( '../helpers' );
 
 test.describe( 'Admin Overflow Menu', () => {
 	test.beforeEach( async ( { requestUtils } ) => {
 		await activateMiscellaneous( requestUtils );
-		resetMiscellaneousState();
+		await resetMiscellaneousState( requestUtils );
 	} );
 
 	test( 'moves selected admin menu items behind the overflow toggle', async ( {

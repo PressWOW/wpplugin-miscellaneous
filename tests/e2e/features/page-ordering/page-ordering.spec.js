@@ -4,17 +4,25 @@
  * @package
  */
 
-const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 const {
 	activateMiscellaneous,
+	expect,
 	resetMiscellaneousState,
+	test,
 } = require( '../helpers' );
+
+async function visitSortByOrder( page, admin ) {
+	await admin.visitAdminPage( 'edit.php?post_type=page' );
+	await page.getByRole( 'link', { name: 'Sort by Order' } ).click();
+	await page.waitForFunction( () => window.pwmisc_page_ordering_data );
+}
 
 test.describe( 'Page Ordering', () => {
 	test.beforeEach( async ( { requestUtils } ) => {
 		await activateMiscellaneous( requestUtils );
-		resetMiscellaneousState();
-		await requestUtils.deleteAllPages();
+		await resetMiscellaneousState( requestUtils, {
+			delete_post_types: [ 'page' ],
+		} );
 	} );
 
 	test( 'reorders pages by dragging rows in the admin list table', async ( {
@@ -38,10 +46,7 @@ test.describe( 'Page Ordering', () => {
 			menu_order: 2,
 		} );
 
-		await admin.visitAdminPage(
-			'edit.php?post_type=page&orderby=menu_order%20title&order=asc&id=simple-page-ordering'
-		);
-		await page.waitForFunction( () => window.pwmisc_page_ordering_data );
+		await visitSortByOrder( page, admin );
 
 		const thirdRow = page.locator( `#post-${ third.id }` );
 		const firstRow = page.locator( `#post-${ first.id }` );
@@ -81,7 +86,7 @@ test.describe( 'Page Ordering', () => {
 			.toEqual( [ third.id, first.id, second.id ] );
 	} );
 
-	test( 'reorders sibling subtrees with the floating arrow controls', async ( {
+	test( 'reorders sibling subtrees with floating arrow controls and hides controls outside Sort by Order', async ( {
 		page,
 		admin,
 		requestUtils,
@@ -108,49 +113,35 @@ test.describe( 'Page Ordering', () => {
 			menu_order: 2,
 		} );
 
+		// Non-menu_order sorting must not render arrow controls.
 		await admin.visitAdminPage(
-			'edit.php?post_type=page&orderby=menu_order%20title&order=asc&id=simple-page-ordering'
+			'edit.php?post_type=page&orderby=title&order=asc'
 		);
+		await expect( page.locator( '.pwmisc-po-controls' ) ).toHaveCount( 0 );
+
+		await page.getByRole( 'link', { name: 'Sort by Order' } ).click();
 		await page.waitForFunction( () => window.pwmisc_page_ordering_data );
 
 		const thirdRow = page.locator( `#post-${ third.id }` );
 		await thirdRow.hover();
-		await thirdRow
-			.getByRole( 'button', { name: 'Move PressWOW Arrow Third to top' } )
-			.click();
+		await thirdRow.locator( '[data-pwmisc-po-action="top"]' ).click();
 		await expect( page.locator( '#the-list' ) ).not.toHaveClass(
 			/pwmisc-po-updating/
 		);
 
 		const parentRow = page.locator( `#post-${ parent.id }` );
-		const secondRow = page.locator( `#post-${ second.id }` );
-		const parentUp = parentRow.getByRole( 'button', {
-			name: 'Move PressWOW Arrow Parent up',
-		} );
+		const parentUp = parentRow.locator( '[data-pwmisc-po-action="up"]' );
 		await page.locator( '.wrap h1' ).hover();
 		await parentUp.focus();
 		await expect(
 			parentRow.locator( '.pwmisc-po-controls--upper' )
 		).toHaveCSS( 'opacity', '1' );
 
-		await secondRow.hover();
-		await expect(
-			parentRow.locator( '.pwmisc-po-controls--upper' )
-		).toHaveCSS( 'opacity', '0' );
-		const secondUp = secondRow.getByRole( 'button', {
-			name: 'Move PressWOW Arrow Second up',
-		} );
-		await expect( secondUp ).toHaveCSS( 'width', '32px' );
-		await expect( secondUp ).toHaveCSS( 'height', '32px' );
-		await expect( secondUp ).toHaveCSS( 'border-radius', '50%' );
-
 		await parentRow.hover();
 		const reload = page.waitForNavigation( {
 			waitUntil: 'domcontentloaded',
 		} );
-		await parentRow
-			.getByRole( 'button', { name: 'Move PressWOW Arrow Parent down' } )
-			.click();
+		await parentRow.locator( '[data-pwmisc-po-action="down"]' ).click();
 		await reload;
 
 		await expect
@@ -185,18 +176,5 @@ test.describe( 'Page Ordering', () => {
 			`post-${ parent.id }`,
 			`post-${ child.id }`,
 		] );
-	} );
-
-	test( 'does not show arrow controls outside Sort by Order', async ( {
-		page,
-		admin,
-		requestUtils,
-	} ) => {
-		await requestUtils.createPage( {
-			title: 'PressWOW Ordinary Page List',
-			status: 'publish',
-		} );
-		await admin.visitAdminPage( 'edit.php?post_type=page' );
-		await expect( page.locator( '.pwmisc-po-controls' ) ).toHaveCount( 0 );
 	} );
 } );

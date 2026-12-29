@@ -32,6 +32,8 @@ class Meta_Handler {
 
 	/**
 	 * Register hooks for meta handling.
+	 *
+	 * @return void
 	 */
 	public function register_hooks(): void {
 		add_action( 'init', array( $this, 'register_meta' ) );
@@ -75,20 +77,19 @@ class Meta_Handler {
 	 * @return string[] Supported public post type names.
 	 */
 	public static function get_supported_post_types(): array {
-		$post_types = get_post_types( array( 'public' => true ), 'names' );
-
-		foreach ( self::UNSUPPORTED_POST_TYPES as $post_type ) {
-			unset( $post_types[ $post_type ] );
-		}
-
-		return array_values( $post_types );
+		return array_values(
+			array_diff(
+				get_post_types( array( 'public' => true ), 'names' ),
+				self::UNSUPPORTED_POST_TYPES
+			)
+		);
 	}
 
 	/**
 	 * Determine whether depublication supports a post type.
 	 *
 	 * @param string $post_type Post type name.
-	 * @return bool Whether the post type supports depublication.
+	 * @return bool
 	 */
 	public static function is_supported_post_type( string $post_type ): bool {
 		return in_array( $post_type, self::get_supported_post_types(), true );
@@ -98,7 +99,7 @@ class Meta_Handler {
 	 * Determine whether depublication supports a post.
 	 *
 	 * @param int $post_id Post ID.
-	 * @return bool Whether the post supports depublication.
+	 * @return bool
 	 */
 	public static function is_supported_post( int $post_id ): bool {
 		$post_type = get_post_type( $post_id );
@@ -113,10 +114,7 @@ class Meta_Handler {
 	 * @return bool
 	 */
 	public static function user_can_configure_post_type( string $post_type ): bool {
-		$post_type_object = get_post_type_object( $post_type );
-		$capability       = $post_type_object?->cap->publish_posts ?? 'publish_posts';
-
-		return current_user_can( $capability );
+		return current_user_can( get_post_type_object( $post_type )?->cap->publish_posts ?? 'publish_posts' );
 	}
 
 	/**
@@ -128,18 +126,16 @@ class Meta_Handler {
 	public static function user_can_configure_post( int $post_id ): bool {
 		$post_type = get_post_type( $post_id );
 
-		if ( ! is_string( $post_type ) || ! self::is_supported_post_type( $post_type ) ) {
-			return false;
-		}
-
-		return self::user_can_configure_post_type( $post_type ) && current_user_can( 'edit_post', $post_id );
+		return is_string( $post_type )
+		&& self::is_supported_post_type( $post_type )
+		&& self::user_can_configure_post_type( $post_type )
+		&& current_user_can( 'edit_post', $post_id );
 	}
 
 	/**
-	 * Sanitize depublication date value.
+	 * Sanitize depublication date value to site-local Y-m-d\TH:i:s in wp_timezone().
 	 *
-	 * Accepts ISO 8601 date strings (including UTC/offset forms) and normalizes
-	 * them to site-local Y-m-d\TH:i:s in wp_timezone().
+	 * Rejects invalid calendar dates (such as 2026-02-30) instead of rolling over.
 	 *
 	 * @param mixed $value The value to sanitize.
 	 * @return string The sanitized value.
@@ -150,55 +146,28 @@ class Meta_Handler {
 		}
 
 		$value = trim( (string) $value );
-
 		if ( '' === $value ) {
 			return '';
 		}
 
 		$site_timezone = wp_timezone();
 
-		// Parse strings that carry an explicit UTC or offset designator and convert to site timezone.
-		$zoned_formats = array(
-			'Y-m-d\TH:i:sP',
-			'Y-m-d\TH:i:s.uP',
-			'Y-m-d\TH:i:s.vP',
-			'Y-m-d\TH:i:sp',
-			'Y-m-d\TH:i:s.up',
-			'Y-m-d\TH:i:s.vp',
-			'Y-m-d\TH:iP',
-			'Y-m-d\TH:ip',
-		);
-
-		foreach ( $zoned_formats as $format ) {
-			$date = \DateTimeImmutable::createFromFormat( '!' . $format, $value );
-			if ( false !== $date ) {
-				return $date->setTimezone( $site_timezone )->format( 'Y-m-d\TH:i:s' );
+		if ( preg_match( '/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i', $value, $m ) ) {
+			$hour   = '' !== ( $m[4] ?? '' ) ? (int) $m[4] : 0;
+			$minute = '' !== ( $m[5] ?? '' ) ? (int) $m[5] : 0;
+			$second = '' !== ( $m[6] ?? '' ) ? (int) $m[6] : 0;
+			if ( ! checkdate( (int) $m[2], (int) $m[3], (int) $m[1] ) || $hour > 23 || $minute > 59 || $second > 59 ) {
+				return '';
 			}
 		}
 
-		// Parse timezoneless strings directly in the site timezone without shifting.
-		$local_formats = array(
-			'Y-m-d\TH:i:s',
-			'Y-m-d\TH:i:s.u',
-			'Y-m-d\TH:i',
-			'Y-m-d H:i:s',
-			'Y-m-d H:i',
-		);
-
-		foreach ( $local_formats as $format ) {
-			$date = \DateTimeImmutable::createFromFormat( '!' . $format, $value, $site_timezone );
-			if ( false !== $date ) {
-				return $date->format( 'Y-m-d\TH:i:s' );
-			}
+		$date   = date_create_immutable( $value, $site_timezone );
+		$errors = \DateTimeImmutable::getLastErrors();
+		if ( false === $date || ( is_array( $errors ) && ( $errors['warning_count'] > 0 || $errors['error_count'] > 0 ) ) ) {
+			return '';
 		}
 
-		// Fallback for other valid date strings, interpreted in site timezone.
-		$date = date_create_immutable( $value, $site_timezone );
-		if ( false !== $date ) {
-			return $date->setTimezone( $site_timezone )->format( 'Y-m-d\TH:i:s' );
-		}
-
-		return '';
+		return $date->setTimezone( $site_timezone )->format( 'Y-m-d\TH:i:s' );
 	}
 
 	/**
@@ -208,10 +177,10 @@ class Meta_Handler {
 	 * @param mixed $post_id    The post ID.
 	 * @param mixed $meta_key   The meta key.
 	 * @param mixed $meta_value The meta value.
+	 * @return void
 	 */
 	public function handle_meta_update( mixed $meta_id, mixed $post_id, mixed $meta_key, mixed $meta_value ): void {
 		unset( $meta_id );
-
 		if ( self::META_KEY !== $meta_key ) {
 			return;
 		}
@@ -222,7 +191,6 @@ class Meta_Handler {
 		}
 
 		$date = is_scalar( $meta_value ) ? trim( (string) $meta_value ) : '';
-
 		if ( '' !== $date ) {
 			Cron_Handler::schedule( $post_id, $date );
 		} else {
@@ -237,22 +205,18 @@ class Meta_Handler {
 	 * @param mixed $post_id    The post ID.
 	 * @param mixed $meta_key   The meta key.
 	 * @param mixed $meta_value The meta value.
-	 *
 	 * @return void
 	 */
 	public function handle_meta_delete( mixed $meta_ids, mixed $post_id, mixed $meta_key, mixed $meta_value ): void {
 		unset( $meta_ids, $meta_value );
-
 		if ( self::META_KEY !== $meta_key ) {
 			return;
 		}
 
 		$post_id = is_scalar( $post_id ) ? absint( $post_id ) : 0;
-		if ( 0 === $post_id || ! self::is_supported_post( $post_id ) ) {
-			return;
+		if ( $post_id > 0 && self::is_supported_post( $post_id ) ) {
+			Cron_Handler::clear( $post_id );
 		}
-
-		Cron_Handler::clear( $post_id );
 	}
 
 	/**
@@ -267,16 +231,16 @@ class Meta_Handler {
 		}
 
 		$date = get_post_meta( $post_id, self::META_KEY, true );
-		return ( '' === $date ) ? '' : (string) $date;
+
+		return '' === $date ? '' : (string) $date;
 	}
 
 	/**
 	 * Update the depublication date for a post.
 	 *
-	 * Cron scheduling is handled automatically via the updated/added_post_meta hooks.
-	 *
 	 * @param int    $post_id The post ID.
 	 * @param string $date    The depublication date or empty string.
+	 * @return void
 	 */
 	public static function update_depublication_date( int $post_id, string $date ): void {
 		if ( ! self::is_supported_post( $post_id ) ) {

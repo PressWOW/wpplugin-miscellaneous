@@ -1,18 +1,15 @@
 /**
- * Feature list page styles.
- *
- * Styled to match the WordPress plugin list table appearance.
+ * Feature list page styles using WP 7.2 `--wpds-*` design tokens.
  *
  * @package PressWOW\Miscellaneous
  */
 
-.pwmisc-feature-list > tbody > tr:where(.active) > td {
-	background: rgba(var(--wp-admin-theme-color--rgb, 34, 113, 177), 0.08);
+.pwmisc-feature-list > tbody > tr:where(.active, .inactive) > td {
 	border-left: none;
 }
 
-.pwmisc-feature-list > tbody > tr:where(.inactive) > td {
-	border-left: none;
+.pwmisc-feature-list > tbody > tr:where(.active) > td {
+	background: color-mix(in srgb, var(--wp-admin-theme-color, #2271b1) 8%, transparent);
 }
 
 .pwmisc-feature-list > tbody > tr:where(.active) > td:first-child {
@@ -31,15 +28,17 @@
 	scroll-margin-top: 48px;
 }
 
-.pwmisc-separator {
+.pwmisc-separator,
+.pwmisc-page-search-message,
+.pwmisc-feature-list .second {
 	color: var(--wpds-color-foreground-content-neutral-weak);
 }
 
 .pwmisc-feature-list > tbody > tr.pwmisc-settings-row > td {
-	padding: 15px 20px;
 	background: var(--wpds-color-background-surface-neutral-weak);
 	border-left: 4px solid var(--wp-admin-theme-color, #2271b1);
 	border-top: none;
+	padding: 15px 20px;
 }
 
 .pwmisc-settings-accordion {
@@ -51,11 +50,10 @@
 	padding: 16px 20px 20px;
 }
 
-.pwmisc-feature-list a:focus-visible,
-.pwmisc-feature-list button:focus-visible {
+.pwmisc-feature-list :where(a, button):focus-visible {
+	border-radius: var(--wpds-border-radius-sm);
 	outline: var(--wp-admin-border-width-focus, 2px) solid var(--wp-admin-theme-color, #2271b1);
 	outline-offset: 2px;
-	border-radius: var(--wpds-border-radius-sm);
 }
 
 .pwmisc-settings-accordion .form-table {
@@ -64,8 +62,7 @@
 	max-width: 900px;
 }
 
-.pwmisc-feature-list .pwmisc-settings-accordion .form-table th,
-.pwmisc-feature-list .pwmisc-settings-accordion .form-table td {
+.pwmisc-feature-list .pwmisc-settings-accordion .form-table :where(th, td) {
 	background: var(--wpds-color-background-surface-neutral-strong);
 	border: 0;
 	box-shadow: none;
@@ -86,66 +83,19 @@
 	width: auto;
 }
 
-.pwmisc-settings-accordion .form-table h3 {
-	margin: 0;
-}
-
 .pwmisc-feature-list .pwmisc-settings-accordion .form-table td {
 	padding-right: 0;
+}
+
+.pwmisc-settings-accordion .form-table h3,
+.pwmisc-settings-accordion .submit {
+	margin: 0;
+	padding: 0;
 }
 
 .pwmisc-settings-accordion .regular-text,
 .pwmisc-settings-accordion .large-text {
 	max-width: 100%;
-}
-
-.pwmisc-repeater {
-	max-width: 900px;
-}
-
-.pwmisc-repeater__table {
-	border-collapse: separate;
-	border-radius: var(--wpds-border-radius-md);
-	border-spacing: 0;
-	table-layout: fixed;
-	width: 100%;
-}
-
-.pwmisc-feature-list .pwmisc-settings-accordion .form-table .pwmisc-repeater__table th,
-.pwmisc-feature-list .pwmisc-settings-accordion .form-table .pwmisc-repeater__table td {
-	padding: 10px 12px;
-	vertical-align: middle;
-}
-
-.pwmisc-feature-list .pwmisc-settings-accordion .form-table .pwmisc-repeater__table th {
-	font-weight: 600;
-	width: auto;
-}
-
-.pwmisc-repeater__remove-heading,
-.pwmisc-repeater__remove-cell {
-	text-align: right;
-	width: 80px;
-}
-
-.pwmisc-repeater__remove-link {
-	color: #b32d2e;
-	text-decoration: none;
-}
-
-.pwmisc-repeater__remove-link:hover,
-.pwmisc-repeater__remove-link:focus {
-	color: #8a2424;
-	text-decoration: underline;
-}
-
-.pwmisc-repeater__input {
-	box-sizing: border-box;
-	width: 100%;
-}
-
-.pwmisc-repeater__actions {
-	margin: 10px 0 0;
 }
 
 .pwmisc-page-search-control {
@@ -193,19 +143,18 @@
 
 .pwmisc-page-search-option:hover,
 .pwmisc-page-search-option:focus {
-	background: rgba(var(--wp-admin-theme-color--rgb, 34, 113, 177), 0.08);
+	background: color-mix(in srgb, var(--wp-admin-theme-color, #2271b1) 8%, transparent);
 	outline: var(--wp-admin-border-width-focus, 1px) solid var(--wp-admin-theme-color, #2271b1);
 	outline-offset: -1px;
 }
 
 .pwmisc-page-search-message {
-	color: var(--wpds-color-foreground-content-neutral-weak);
 	padding: 8px 10px;
 }
 
-.pwmisc-settings-accordion .submit {
-	margin: 0;
-	padding: 0;
+.pwmisc-feature-list .second {
+	font-size: 13px;
+	padding-top: 4px;
 }
 
 @media screen and (max-width: 782px) {
@@ -214,16 +163,9 @@
 		padding: 12px;
 	}
 
-	.pwmisc-feature-list .pwmisc-settings-accordion .form-table th,
-	.pwmisc-feature-list .pwmisc-settings-accordion .form-table td {
+	.pwmisc-feature-list .pwmisc-settings-accordion .form-table :where(th, td) {
 		display: block;
-		width: auto;
 		padding: 8px 0;
+		width: auto;
 	}
-}
-
-.pwmisc-feature-list .second {
-	font-size: 13px;
-	color: var(--wpds-color-foreground-content-neutral-weak);
-	padding-top: 4px;
 }

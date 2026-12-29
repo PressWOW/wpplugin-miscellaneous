@@ -2,8 +2,8 @@
 /**
  * Latest YouTube Video feature.
  *
- * Provides a Gutenberg block that displays the most recent video
- * from a YouTube channel, resolved via the channel's public RSS feed.
+ * Provides a Gutenberg block (registered by the shared Block_Registrar) that
+ * displays the most recent video from a YouTube channel via its public Atom feed.
  *
  * @package PressWOW\Miscellaneous\Features\LatestYoutubeVideo
  */
@@ -35,21 +35,7 @@ class Feature implements Feature_Interface {
 	 * @return void
 	 */
 	public function register_hooks(): void {
-		add_action( 'init', array( $this, 'register_block' ) );
 		add_action( 'rest_api_init', array( $this, 'register_rest_routes' ) );
-	}
-
-	/**
-	 * Register the Latest YouTube Video block.
-	 *
-	 * @return void
-	 */
-	public function register_block(): void {
-		$block_dir = dirname( __DIR__ ) . '/blocks/latest-youtube-video';
-
-		if ( is_dir( $block_dir ) ) {
-			register_block_type( $block_dir );
-		}
 	}
 
 	/**
@@ -64,7 +50,7 @@ class Feature implements Feature_Interface {
 			array(
 				'methods'             => \WP_REST_Server::READABLE,
 				'callback'            => array( $this, 'handle_latest_video' ),
-				'permission_callback' => fn() => current_user_can( 'edit_posts' ),
+				'permission_callback' => static fn(): bool => current_user_can( 'edit_posts' ),
 				'args'                => array(
 					'channel_id' => array(
 						'required'          => true,
@@ -83,9 +69,7 @@ class Feature implements Feature_Interface {
 	 * @return \WP_REST_Response|\WP_Error
 	 */
 	public function handle_latest_video( \WP_REST_Request $request ): \WP_REST_Response|\WP_Error {
-		$channel_id = (string) $request->get_param( 'channel_id' );
-		$video_id   = self::resolve_latest_video_id( $channel_id, 5 );
-
+		$video_id = self::resolve_latest_video_id( (string) $request->get_param( 'channel_id' ), 5 );
 		if ( null === $video_id ) {
 			return new \WP_Error(
 				'no_video',
@@ -105,10 +89,6 @@ class Feature implements Feature_Interface {
 	/**
 	 * Resolve the latest video ID for a YouTube channel.
 	 *
-	 * Fetches the channel's Atom feed and extracts the first video ID.
-	 * Successful results are cached for 15 minutes and failures are
-	 * negatively cached briefly to prevent repeated timeouts.
-	 *
 	 * @param string $channel_id YouTube channel ID.
 	 * @param int    $timeout    HTTP request timeout in seconds.
 	 * @return string|null Video ID or null on failure.
@@ -120,51 +100,12 @@ class Feature implements Feature_Interface {
 
 		$transient_key = 'pwmisc_yt_latest_' . md5( $channel_id );
 		$cached        = get_transient( $transient_key );
-
 		if ( false !== $cached ) {
-			if ( self::NEGATIVE_CACHE_VALUE === $cached || ! is_string( $cached ) || '' === $cached ) {
-				return null;
-			}
-
-			return $cached;
+			return is_string( $cached ) && '' !== $cached && self::NEGATIVE_CACHE_VALUE !== $cached ? $cached : null;
 		}
 
-		$feed_url = 'https://www.youtube.com/feeds/videos.xml?channel_id=' . rawurlencode( $channel_id );
-		$response = wp_safe_remote_get(
-			$feed_url,
-			array( 'timeout' => $timeout )
-		);
-
-		if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response ) ) {
-			set_transient( $transient_key, self::NEGATIVE_CACHE_VALUE, self::NEGATIVE_CACHE_TTL );
-			return null;
-		}
-
-		$body                = wp_remote_retrieve_body( $response );
-		$previous_use_errors = libxml_use_internal_errors( true );
-		try {
-			$xml = simplexml_load_string( $body );
-			libxml_clear_errors();
-		} finally {
-			libxml_use_internal_errors( $previous_use_errors );
-		}
-
-		if ( false === $xml ) {
-			set_transient( $transient_key, self::NEGATIVE_CACHE_VALUE, self::NEGATIVE_CACHE_TTL );
-			return null;
-		}
-
-		$xml->registerXPathNamespace( 'yt', 'http://www.youtube.com/xml/schemas/2015' );
-		$video_ids = $xml->xpath( '//yt:videoId' );
-
-		if ( empty( $video_ids ) ) {
-			set_transient( $transient_key, self::NEGATIVE_CACHE_VALUE, self::NEGATIVE_CACHE_TTL );
-			return null;
-		}
-
-		$video_id = (string) $video_ids[0];
-
-		if ( '' === $video_id ) {
+		$video_id = self::fetch_latest_video_id( $channel_id, $timeout );
+		if ( null === $video_id ) {
 			set_transient( $transient_key, self::NEGATIVE_CACHE_VALUE, self::NEGATIVE_CACHE_TTL );
 			return null;
 		}
@@ -172,5 +113,40 @@ class Feature implements Feature_Interface {
 		set_transient( $transient_key, $video_id, 15 * MINUTE_IN_SECONDS );
 
 		return $video_id;
+	}
+
+	/**
+	 * Fetch and parse the first video ID from a channel's public YouTube Atom feed.
+	 *
+	 * @param string $channel_id YouTube channel ID.
+	 * @param int    $timeout    HTTP timeout in seconds.
+	 * @return string|null
+	 */
+	private static function fetch_latest_video_id( string $channel_id, int $timeout ): ?string {
+		$response = wp_safe_remote_get(
+			'https://www.youtube.com/feeds/videos.xml?channel_id=' . rawurlencode( $channel_id ),
+			array( 'timeout' => $timeout )
+		);
+		if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response ) ) {
+			return null;
+		}
+
+		$previous_use_errors = libxml_use_internal_errors( true );
+		try {
+			$xml = simplexml_load_string( wp_remote_retrieve_body( $response ) );
+			libxml_clear_errors();
+		} finally {
+			libxml_use_internal_errors( $previous_use_errors );
+		}
+
+		if ( false === $xml ) {
+			return null;
+		}
+
+		$xml->registerXPathNamespace( 'yt', 'http://www.youtube.com/xml/schemas/2015' );
+		$video_ids = $xml->xpath( '//yt:videoId' );
+		$video_id  = is_array( $video_ids ) && isset( $video_ids[0] ) ? (string) $video_ids[0] : '';
+
+		return '' !== $video_id ? $video_id : null;
 	}
 }

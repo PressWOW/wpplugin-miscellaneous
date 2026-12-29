@@ -18,6 +18,27 @@ use PHPMailer\PHPMailer\PHPMailer;
 class Queue_PHPMailer extends \WP_PHPMailer {
 
 	/**
+	 * Scalar PHPMailer properties copied from WordPress' prepared instance.
+	 *
+	 * @var array<int, string>
+	 */
+	private const SCALAR_PROPS = array(
+		'Priority',
+		'CharSet',
+		'ContentType',
+		'Encoding',
+		'From',
+		'FromName',
+		'Sender',
+		'Subject',
+		'Body',
+		'AltBody',
+		'Ical',
+		'WordWrap',
+		'MessageID',
+	);
+
+	/**
 	 * Constructor.
 	 *
 	 * @param Email_Queue $queue Email queue service.
@@ -35,25 +56,23 @@ class Queue_PHPMailer extends \WP_PHPMailer {
 	 * @return void
 	 */
 	public function copy_from( PHPMailer $source ): void {
-		$this->Priority    = $source->Priority;
-		$this->CharSet     = $source->CharSet;
-		$this->ContentType = $source->ContentType;
-		$this->Encoding    = $source->Encoding;
-		$this->From        = $source->From;
-		$this->FromName    = $source->FromName;
-		$this->Sender      = $source->Sender;
-		$this->Subject     = $source->Subject;
-		$this->Body        = $source->Body;
-		$this->AltBody     = $source->AltBody;
-		$this->Ical        = $source->Ical;
-		$this->WordWrap    = $source->WordWrap;
-		$this->MessageID   = $source->MessageID;
+		foreach ( self::SCALAR_PROPS as $prop ) {
+			$this->{$prop} = $source->{$prop};
+		}
 
 		$this->copy_addresses( $source->getToAddresses(), 'addAddress' );
 		$this->copy_addresses( $source->getCcAddresses(), 'addCC' );
 		$this->copy_addresses( $source->getBccAddresses(), 'addBCC' );
 		$this->copy_addresses( $source->getReplyToAddresses(), 'addReplyTo' );
-		$this->copy_headers( $source->getCustomHeaders() );
+
+		foreach ( $source->getCustomHeaders() as $header ) {
+			try {
+				$this->addCustomHeader( (string) ( $header[0] ?? '' ), (string) ( $header[1] ?? '' ) );
+			} catch ( Exception ) {
+				continue;
+			}
+		}
+
 		$this->copy_attachments( $source->getAttachments() );
 	}
 
@@ -65,7 +84,6 @@ class Queue_PHPMailer extends \WP_PHPMailer {
 	 */
 	public function send(): bool {
 		$result = $this->queue->queue_phpmailer( $this );
-
 		if ( is_wp_error( $result ) ) {
 			throw new Exception( esc_html( $result->get_error_message() ) );
 		}
@@ -84,23 +102,7 @@ class Queue_PHPMailer extends \WP_PHPMailer {
 		foreach ( $addresses as $address ) {
 			try {
 				$this->{$method}( (string) ( $address[0] ?? '' ), (string) ( $address[1] ?? '' ) );
-			} catch ( Exception $e ) {
-				continue;
-			}
-		}
-	}
-
-	/**
-	 * Copy custom headers.
-	 *
-	 * @param array<int, array<int, string>> $headers PHPMailer custom headers.
-	 * @return void
-	 */
-	private function copy_headers( array $headers ): void {
-		foreach ( $headers as $header ) {
-			try {
-				$this->addCustomHeader( (string) ( $header[0] ?? '' ), (string) ( $header[1] ?? '' ) );
-			} catch ( Exception $e ) {
+			} catch ( Exception ) {
 				continue;
 			}
 		}
@@ -118,35 +120,23 @@ class Queue_PHPMailer extends \WP_PHPMailer {
 			$name        = (string) ( $attachment[2] ?? '' );
 			$encoding    = (string) ( $attachment[3] ?? PHPMailer::ENCODING_BASE64 );
 			$type        = (string) ( $attachment[4] ?? '' );
+			$is_string   = (bool) ( $attachment[5] ?? false );
 			$disposition = (string) ( $attachment[6] ?? 'attachment' );
 
 			try {
 				if ( 'inline' === $disposition ) {
-					if ( true === (bool) ( $attachment[5] ?? false ) ) {
-						$this->addStringEmbeddedImage(
-							$path,
-							(string) ( $attachment[7] ?? $name ),
-							$name,
-							$encoding,
-							$type,
-							$disposition
-						);
+					$cid = (string) ( $attachment[7] ?? $name );
+					if ( $is_string ) {
+						$this->addStringEmbeddedImage( $path, $cid, $name, $encoding, $type, $disposition );
 					} else {
-						$this->addEmbeddedImage(
-							$path,
-							(string) ( $attachment[7] ?? $name ),
-							$name,
-							$encoding,
-							$type,
-							$disposition
-						);
+						$this->addEmbeddedImage( $path, $cid, $name, $encoding, $type, $disposition );
 					}
-				} elseif ( true === (bool) ( $attachment[5] ?? false ) ) {
+				} elseif ( $is_string ) {
 					$this->addStringAttachment( $path, $name, $encoding, $type, $disposition );
 				} else {
 					$this->addAttachment( $path, $name, $encoding, $type, $disposition );
 				}
-			} catch ( Exception $e ) {
+			} catch ( Exception ) {
 				continue;
 			}
 		}

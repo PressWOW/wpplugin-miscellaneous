@@ -173,7 +173,7 @@ final class AbilitiesIntegrationTest extends WP_UnitTestCase {
 
 	private function unregister_miscellaneous_abilities(): void {
 		foreach ( array( 'presswow-miscellaneous/list-features', 'presswow-miscellaneous/list-reusable-blocks', 'presswow-miscellaneous/list-email-logs' ) as $name ) {
-			if ( function_exists( 'wp_has_ability' ) && wp_has_ability( $name ) ) {
+			if ( wp_has_ability( $name ) ) {
 				wp_unregister_ability( $name );
 			}
 		}

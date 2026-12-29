@@ -4,16 +4,17 @@
  * @package
  */
 
-const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 const {
 	activateMiscellaneous,
+	expect,
 	resetMiscellaneousState,
+	test,
 } = require( '../helpers' );
 
 test.describe( 'Clean Admin', () => {
 	test.beforeEach( async ( { requestUtils } ) => {
 		await activateMiscellaneous( requestUtils );
-		resetMiscellaneousState();
+		await resetMiscellaneousState( requestUtils );
 	} );
 
 	test( 'removes noisy admin UI', async ( { page, admin } ) => {

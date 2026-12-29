@@ -23,6 +23,7 @@ return array(
 			'headings',
 			'navigation',
 		),
+		'textdomain'  => 'presswow-miscellaneous',
 		'render'      => 'file:./table-of-contents.php',
 		'supports'    => array(
 			'anchor'     => true,

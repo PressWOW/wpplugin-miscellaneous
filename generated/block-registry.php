@@ -20,7 +20,6 @@ return array(
 					'source'    => 'features/latest-youtube-video/blocks/latest-youtube-video/block.json',
 					'feature'   => 'latest-youtube-video',
 					'owners'    => array(
-						'feature',
 						'shared',
 					),
 				),

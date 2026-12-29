@@ -38,25 +38,10 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 */
 	public const RETENTION_DAYS = 14;
 
-	/**
-	 * Email log post type service.
-	 *
-	 * @var Email_Log_Post_Type
-	 */
 	private Email_Log_Post_Type $post_type;
 
-	/**
-	 * Relay mailer service.
-	 *
-	 * @var Relay_Mailer
-	 */
 	private Relay_Mailer $mailer;
 
-	/**
-	 * Queue service.
-	 *
-	 * @var Email_Queue
-	 */
 	private Email_Queue $queue;
 
 	/**
@@ -76,18 +61,40 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	public function register_hooks(): void {
 		$this->post_type->register_hooks();
 		add_action( 'init', array( $this, 'ensure_cleanup_cron' ) );
+		add_filter( 'wp_mail_from', array( $this, 'filter_mail_from' ), 9999 );
+		add_filter( 'wp_mail_from_name', array( $this, 'filter_mail_from_name' ), 9999 );
 		add_action( 'phpmailer_init', array( $this, 'replace_phpmailer' ), 9999, 1 );
 		add_action( self::CRON_HOOK, array( $this->queue, 'process_log' ) );
 		add_action( self::CLEANUP_CRON_HOOK, array( $this->post_type, 'cleanup_old_logs' ) );
-		add_action( 'update_option_pwmisc_active_features', array( $this, 'handle_deactivation' ), 10, 2 );
+		add_action( 'pwmisc_feature_deactivated', array( $this, 'handle_deactivation' ) );
+	}
+
+	/**
+	 * Apply the configured relay From address before wp_mail() validates the default host address.
+	 *
+	 * @param mixed $from_email Default From email address.
+	 * @return mixed
+	 */
+	public function filter_mail_from( mixed $from_email ): mixed {
+		$configured = $this->mailer->get_effective_config()['from_email'];
+
+		return '' !== $configured && is_email( $configured ) ? $configured : $from_email;
+	}
+
+	/**
+	 * Apply the configured relay From name before wp_mail() builds PHPMailer.
+	 *
+	 * @param mixed $from_name Default From display name.
+	 * @return mixed
+	 */
+	public function filter_mail_from_name( mixed $from_name ): mixed {
+		$configured = $this->mailer->get_effective_config()['from_name'];
+
+		return '' !== $configured ? $configured : $from_name;
 	}
 
 	/**
 	 * Replace WordPress' PHPMailer instance with a queueing mailer.
-	 *
-	 * This mirrors the interception layer used by the Resend plugin: WordPress
-	 * fully prepares PHPMailer first, then this feature swaps the object by
-	 * reference so the later send() call queues the message.
 	 *
 	 * @param mixed $phpmailer PHPMailer instance.
 	 * @return void
@@ -99,7 +106,6 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 
 		$queue_phpmailer = new Queue_PHPMailer( $this->queue );
 		$queue_phpmailer->copy_from( $phpmailer );
-
 		$phpmailer = $queue_phpmailer;
 	}
 
@@ -109,8 +115,7 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 * @return void
 	 */
 	public function register_admin_hooks(): void {
-		$admin_page = new Admin_Email_Log_Page( $this->post_type );
-		add_action( 'admin_menu', array( $admin_page, 'register_menu_page' ) );
+		add_action( 'admin_menu', array( new Admin_Email_Log_Page( $this->post_type ), 'register_menu_page' ) );
 	}
 
 	/**
@@ -119,26 +124,19 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 * @return void
 	 */
 	public function ensure_cleanup_cron(): void {
-		if ( false !== wp_next_scheduled( self::CLEANUP_CRON_HOOK ) ) {
-			return;
+		if ( false === wp_next_scheduled( self::CLEANUP_CRON_HOOK ) ) {
+			wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', self::CLEANUP_CRON_HOOK );
 		}
-
-		wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', self::CLEANUP_CRON_HOOK );
 	}
 
 	/**
 	 * Unschedule cron events when the feature is deactivated.
 	 *
-	 * @param mixed $old_value Previous active feature slugs.
-	 * @param mixed $new_value New active feature slugs.
+	 * @param mixed $slug Deactivated feature slug.
 	 * @return void
 	 */
-	public function handle_deactivation( mixed $old_value, mixed $new_value = array() ): void {
-		if ( ! is_array( $old_value ) || ! is_array( $new_value ) ) {
-			return;
-		}
-
-		if ( ! in_array( self::FEATURE_SLUG, $old_value, true ) || in_array( self::FEATURE_SLUG, $new_value, true ) ) {
+	public function handle_deactivation( mixed $slug ): void {
+		if ( self::FEATURE_SLUG !== $slug ) {
 			return;
 		}
 

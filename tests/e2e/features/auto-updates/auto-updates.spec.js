@@ -4,17 +4,18 @@
  * @package
  */
 
-const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 const {
 	activateMiscellaneous,
+	expect,
 	resetMiscellaneousState,
 	setFeatureSettings,
+	test,
 } = require( '../helpers' );
 
 test.describe( 'Auto Updates', () => {
 	test.beforeEach( async ( { requestUtils } ) => {
 		await activateMiscellaneous( requestUtils );
-		resetMiscellaneousState();
+		await resetMiscellaneousState( requestUtils );
 	} );
 
 	test( 'saves settings and exposes the run-now action', async ( {

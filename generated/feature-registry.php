@@ -107,15 +107,6 @@ return array(
 		'feature_class' => 'PressWOW\\Miscellaneous\\Features\\PageOrdering\\Feature',
 		'path'          => 'features/page-ordering/',
 	),
-	'polylang-enhancements'         => array(
-		'name'          => 'Polylang Enhancements',
-		'slug'          => 'polylang-enhancements',
-		'version'       => '1.0.0',
-		'description'   => 'A collection of small Polylang helpers. Provides the [translation-url] shortcode that outputs the URL of the current post\'s translation in a given language.',
-		'author'        => 'PressWOW',
-		'feature_class' => 'PressWOW\\Miscellaneous\\Features\\PolylangEnhancements\\Feature',
-		'path'          => 'features/polylang-enhancements/',
-	),
 	'popup'                         => array(
 		'name'          => 'Popup',
 		'slug'          => 'popup',

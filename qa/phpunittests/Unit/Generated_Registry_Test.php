@@ -27,7 +27,7 @@ final class Generated_Registry_Test extends TestCase {
 			$expected[ $feature['slug'] ] = $feature;
 		}
 
-		self::assertCount( 17, $registry );
+		self::assertCount( 16, $registry );
 		self::assertSame( $expected, $registry );
 	}
 
@@ -65,7 +65,7 @@ final class Generated_Registry_Test extends TestCase {
 
 		sort( $described, SORT_STRING );
 		self::assertSame( $canonical_sources, $described );
-		self::assertSame( array( 'feature', 'shared' ), $owner_map['pwmisc/latest-youtube-video'] ?? null );
+		self::assertSame( array( 'shared' ), $owner_map['pwmisc/latest-youtube-video'] ?? null );
 		self::assertSame( array( 'feature' ), $owner_map['core/table-of-contents'] ?? null );
 		self::assertSame( array( 'shared' ), $owner_map['pwmisc/reusable-block'] ?? null );
 	}

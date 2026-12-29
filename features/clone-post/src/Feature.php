@@ -2,8 +2,7 @@
 /**
  * Clone Post feature.
  *
- * One-click post cloning for post types with an admin interface.
- * Adds a "Clone" row action that creates a draft copy.
+ * One-click post cloning and bulk duplication for post types with an admin UI.
  *
  * @package PressWOW\Miscellaneous\Features\ClonePost
  */
@@ -14,6 +13,7 @@ namespace PressWOW\Miscellaneous\Features\ClonePost;
 
 use PressWOW\Miscellaneous\Contracts\Admin_Feature_Interface;
 use PressWOW\Miscellaneous\Contracts\Feature_Interface;
+use PressWOW\Miscellaneous\Services\Multilingual;
 
 /**
  * Clone Post feature implementation.
@@ -96,11 +96,9 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 * @return mixed
 	 */
 	public function add_bulk_action( mixed $actions ): mixed {
-		if ( ! is_array( $actions ) ) {
-			return $actions;
+		if ( is_array( $actions ) ) {
+			$actions[ self::BULK_ACTION ] = __( 'Duplicate', 'presswow-miscellaneous' );
 		}
-
-		$actions[ self::BULK_ACTION ] = __( 'Duplicate', 'presswow-miscellaneous' );
 
 		return $actions;
 	}
@@ -134,34 +132,28 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	}
 
 	/**
-	 * Handle the clone action.
-	 *
-	 * Verifies nonce and capabilities, clones the post, redirects back.
+	 * Handle the single-post clone action.
 	 *
 	 * @return void
 	 */
 	public function handle_clone(): void {
 		$raw_post = $_GET['post'] ?? 0;
 		$post_id  = is_scalar( $raw_post ) ? absint( $raw_post ) : 0;
-
-		if ( ! $post_id ) {
+		if ( 0 === $post_id ) {
 			wp_die( esc_html__( 'No post to clone.', 'presswow-miscellaneous' ) );
 		}
 
 		$raw_nonce = $_GET['_wpnonce'] ?? '';
 		$nonce     = is_string( $raw_nonce ) ? sanitize_key( wp_unslash( $raw_nonce ) ) : '';
-
-		// Verify nonce.
 		if ( '' === $nonce || ! wp_verify_nonce( $nonce, self::ACTION . '_' . $post_id ) ) {
 			wp_die( esc_html__( 'Security check failed.', 'presswow-miscellaneous' ) );
 		}
 
 		$post = get_post( $post_id );
-		if ( ! $post ) {
+		if ( ! $post instanceof \WP_Post ) {
 			wp_die( esc_html__( 'Post not found.', 'presswow-miscellaneous' ) );
 		}
 
-		// Check that the post type still supports cloning.
 		if ( ! in_array( $post->post_type, $this->get_supported_post_types(), true ) ) {
 			wp_die( esc_html__( 'This post type does not support cloning.', 'presswow-miscellaneous' ) );
 		}
@@ -171,19 +163,11 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 		}
 
 		$new_id = $this->clone_post( $post );
-
 		if ( is_wp_error( $new_id ) ) {
 			wp_die( esc_html( $new_id->get_error_message() ) );
 		}
 
-		// Store notice data in a transient (user-specific).
-		set_transient(
-			'pwmisc_clone_notice_' . get_current_user_id(),
-			$new_id,
-			30
-		);
-
-		// Redirect back to the post list.
+		set_transient( 'pwmisc_clone_notice_' . get_current_user_id(), $new_id, 30 );
 		wp_safe_redirect( admin_url( 'edit.php?post_type=' . $post->post_type ) );
 		exit;
 	}
@@ -206,18 +190,10 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 
 		foreach ( $post_ids as $post_id ) {
 			$post = is_scalar( $post_id ) ? get_post( absint( $post_id ) ) : null;
-
-			if ( ! $post || ! $this->can_clone_post( $post ) ) {
+			if ( ! $post instanceof \WP_Post || ! $this->can_clone_post( $post ) || is_wp_error( $this->clone_post( $post ) ) ) {
 				++$skipped;
 				continue;
 			}
-
-			$result = $this->clone_post( $post );
-			if ( is_wp_error( $result ) ) {
-				++$skipped;
-				continue;
-			}
-
 			++$duplicated;
 		}
 
@@ -231,105 +207,137 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	}
 
 	/**
-	 * Clone a post with all its data.
+	 * Show an admin notice after single or bulk cloning.
+	 *
+	 * @return void
+	 */
+	public function show_clone_notice(): void {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Redirect summary counts from bulk handler.
+		if ( isset( $_GET['pwmisc_duplicated'] ) || isset( $_GET['pwmisc_duplicate_skipped'] ) ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$duplicated = is_scalar( $_GET['pwmisc_duplicated'] ?? 0 ) ? absint( wp_unslash( (string) ( $_GET['pwmisc_duplicated'] ?? 0 ) ) ) : 0;
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$skipped  = is_scalar( $_GET['pwmisc_duplicate_skipped'] ?? 0 ) ? absint( wp_unslash( (string) ( $_GET['pwmisc_duplicate_skipped'] ?? 0 ) ) ) : 0;
+			$messages = array(
+				$duplicated > 0
+					/* translators: %s: Number of duplicated posts. */
+					? sprintf( _n( '%s post duplicated.', '%s posts duplicated.', $duplicated, 'presswow-miscellaneous' ), number_format_i18n( $duplicated ) )
+					: __( 'No posts were duplicated.', 'presswow-miscellaneous' ),
+			);
+
+			if ( $skipped > 0 ) {
+				/* translators: %s: Number of skipped posts. */
+				$messages[] = sprintf( _n( '%s post skipped.', '%s posts skipped.', $skipped, 'presswow-miscellaneous' ), number_format_i18n( $skipped ) );
+			}
+
+			wp_admin_notice(
+				esc_html( implode( ' ', $messages ) ),
+				array(
+					'type'        => $duplicated > 0 ? 'success' : 'error',
+					'dismissible' => true,
+				)
+			);
+			return;
+		}
+
+		$transient_key = 'pwmisc_clone_notice_' . get_current_user_id();
+		$new_id        = get_transient( $transient_key );
+		if ( ! $new_id ) {
+			return;
+		}
+
+		delete_transient( $transient_key );
+		$edit_link = get_edit_post_link( (int) $new_id );
+		$message   = esc_html__( 'Post cloned successfully.', 'presswow-miscellaneous' );
+		if ( is_string( $edit_link ) && '' !== $edit_link ) {
+			$message .= sprintf( ' <a href="%s">%s</a>.', esc_url( $edit_link ), esc_html__( 'Edit the clone', 'presswow-miscellaneous' ) );
+		}
+
+		wp_admin_notice(
+			$message,
+			array(
+				'type'        => 'success',
+				'dismissible' => true,
+			)
+		);
+	}
+
+	/**
+	 * Clone a post with its taxonomies, language, and allowed meta.
 	 *
 	 * @param \WP_Post $post The source post.
 	 * @return int|\WP_Error New post ID or error.
 	 */
 	private function clone_post( \WP_Post $post ): int|\WP_Error {
-		$new_post = array(
-			'post_title'     => wp_slash(
-				sprintf(
-					/* translators: %s: Original post title. */
-					__( 'Copy of %s', 'presswow-miscellaneous' ),
-					$post->post_title
-				)
+		$new_id = wp_insert_post(
+			array(
+				'post_title'     => wp_slash(
+					sprintf(
+						/* translators: %s: Original post title. */
+						__( 'Copy of %s', 'presswow-miscellaneous' ),
+						$post->post_title
+					)
+				),
+				'post_content'   => wp_slash( $post->post_content ),
+				'post_excerpt'   => wp_slash( $post->post_excerpt ),
+				'post_type'      => $post->post_type,
+				'post_status'    => 'draft',
+				'post_author'    => get_current_user_id(),
+				'post_parent'    => $post->post_parent,
+				'menu_order'     => $post->menu_order,
+				'comment_status' => $post->comment_status,
+				'ping_status'    => $post->ping_status,
+				'post_password'  => '',
 			),
-			'post_content'   => wp_slash( $post->post_content ),
-			'post_excerpt'   => wp_slash( $post->post_excerpt ),
-			'post_type'      => $post->post_type,
-			'post_status'    => 'draft',
-			'post_author'    => get_current_user_id(),
-			'post_parent'    => $post->post_parent,
-			'menu_order'     => $post->menu_order,
-			'comment_status' => $post->comment_status,
-			'ping_status'    => $post->ping_status,
-			'post_password'  => '',
+			true
 		);
-
-		$new_id = wp_insert_post( $new_post, true );
 
 		if ( is_wp_error( $new_id ) ) {
 			return $new_id;
 		}
 
-		$this->clone_taxonomies( $post, $new_id );
-		$this->assign_multilingual_language( $post->ID, $new_id );
-		$this->clone_meta( $post->ID, $new_id );
+		foreach ( get_object_taxonomies( $post->post_type ) as $taxonomy ) {
+			$terms = wp_get_object_terms( $post->ID, $taxonomy, array( 'fields' => 'ids' ) );
+			if ( ! is_wp_error( $terms ) && array() !== $terms ) {
+				wp_set_object_terms( $new_id, $terms, $taxonomy );
+			}
+		}
+
+		Multilingual::copy_post_language( $post->ID, $new_id );
+		$this->clone_meta( $post->ID, $post->post_type, $new_id );
 
 		return $new_id;
 	}
 
 	/**
-	 * Clone all taxonomy terms from source to new post.
+	 * Clone allowed post meta from source to new post.
 	 *
-	 * @param \WP_Post $source_post The source post.
-	 * @param int      $new_id      The new post ID.
+	 * @param int    $source_id   Source post ID.
+	 * @param string $post_type   Source post type.
+	 * @param int    $new_id      New post ID.
 	 * @return void
 	 */
-	private function clone_taxonomies( \WP_Post $source_post, int $new_id ): void {
-		$taxonomies = get_object_taxonomies( $source_post->post_type );
-
-		foreach ( $taxonomies as $taxonomy ) {
-			if ( $this->is_polylang_taxonomy( $taxonomy ) ) {
-				continue;
-			}
-
-			$terms = wp_get_object_terms( $source_post->ID, $taxonomy, array( 'fields' => 'ids' ) );
-
-			if ( ! is_wp_error( $terms ) && ! empty( $terms ) ) {
-				wp_set_object_terms( $new_id, $terms, $taxonomy );
-			}
-		}
-	}
-
-	/**
-	 * Clone all post meta from source to new post.
-	 *
-	 * Skips internal WordPress meta keys that should not be duplicated.
-	 *
-	 * @param int $source_id The source post ID.
-	 * @param int $new_id    The new post ID.
-	 * @return void
-	 */
-	private function clone_meta( int $source_id, int $new_id ): void {
-		$meta             = get_post_meta( $source_id );
-		$source_post_type = get_post_type( $source_id );
-		$registered_meta  = get_registered_meta_keys( 'post' );
-
-		if ( is_string( $source_post_type ) ) {
-			$registered_meta = array_merge(
-				$registered_meta,
-				get_registered_meta_keys( 'post', $source_post_type )
-			);
-		}
-
+	private function clone_meta( int $source_id, string $post_type, int $new_id ): void {
+		$meta = get_post_meta( $source_id );
 		if ( ! is_array( $meta ) ) {
 			return;
 		}
 
+		$registered_meta = array_merge(
+			get_registered_meta_keys( 'post' ),
+			get_registered_meta_keys( 'post', $post_type )
+		);
+
 		foreach ( $meta as $key => $values ) {
-			if ( $this->is_excluded_meta_key( $key ) ) {
+			if ( in_array( $key, self::EXCLUDED_META_KEYS, true ) ) {
 				continue;
 			}
 
 			if ( ! empty( $registered_meta[ $key ]['single'] ) ) {
 				delete_post_meta( $new_id, $key );
-
 				if ( isset( $values[0] ) ) {
 					add_post_meta( $new_id, wp_slash( $key ), wp_slash( maybe_unserialize( $values[0] ) ), true );
 				}
-
 				continue;
 			}
 
@@ -346,145 +354,13 @@ class Feature implements Feature_Interface, Admin_Feature_Interface {
 	 * @return bool
 	 */
 	private function can_clone_post( \WP_Post $post ): bool {
-		if ( ! in_array( $post->post_type, $this->get_supported_post_types(), true ) ) {
+		if ( ! in_array( $post->post_type, $this->get_supported_post_types(), true ) || ! current_user_can( 'edit_post', $post->ID ) ) {
 			return false;
 		}
 
-		if ( ! current_user_can( 'edit_post', $post->ID ) ) {
-			return false;
-		}
+		$create_cap = get_post_type_object( $post->post_type )?->cap->create_posts ?? '';
 
-		$post_type_object = get_post_type_object( $post->post_type );
-		if ( ! $post_type_object || ! isset( $post_type_object->cap->create_posts ) ) {
-			return false;
-		}
-
-		return current_user_can( $post_type_object->cap->create_posts );
-	}
-
-	/**
-	 * Check whether a taxonomy belongs to Polylang.
-	 *
-	 * @param string $taxonomy Taxonomy name.
-	 * @return bool
-	 */
-	private function is_polylang_taxonomy( string $taxonomy ): bool {
-		if ( in_array( $taxonomy, array( 'language', 'post_translations' ), true ) ) {
-			return true;
-		}
-
-		$taxonomy_object = get_taxonomy( $taxonomy );
-		if ( ! $taxonomy_object ) {
-			return false;
-		}
-
-		$taxonomy_properties = get_object_vars( $taxonomy_object );
-
-		return ! empty( $taxonomy_properties['_pll'] );
-	}
-
-	/**
-	 * Assign the source language without copying its translation group.
-	 *
-	 * @param int $source_id Source post ID.
-	 * @param int $new_id    New post ID.
-	 * @return void
-	 */
-	private function assign_multilingual_language( int $source_id, int $new_id ): void {
-		if ( function_exists( 'pwmlang_get_post_language' ) && function_exists( 'pwmlang_set_post_language' ) ) {
-			$language = pwmlang_get_post_language( $source_id );
-			if ( '' !== $language ) {
-				pwmlang_set_post_language( $new_id, $language );
-			}
-
-			return;
-		}
-
-		if ( ! function_exists( 'pll_get_post_language' ) || ! function_exists( 'pll_set_post_language' ) ) {
-			return;
-		}
-
-		$language = pll_get_post_language( $source_id, 'slug' );
-		if ( is_string( $language ) && '' !== $language ) {
-			pll_set_post_language( $new_id, $language );
-		}
-	}
-
-	/**
-	 * Check whether a meta key contains identity or bookkeeping data.
-	 *
-	 * @param string $key Meta key.
-	 * @return bool
-	 */
-	private function is_excluded_meta_key( string $key ): bool {
-		return in_array( $key, self::EXCLUDED_META_KEYS, true )
-		|| str_starts_with( $key, '_pll' )
-		|| str_starts_with( $key, 'pll_' );
-	}
-
-	/**
-	 * Show an admin notice after successful cloning.
-	 *
-	 * @return void
-	 */
-	public function show_clone_notice(): void {
-		$has_bulk_notice = isset( $_GET['pwmisc_duplicated'] ) || isset( $_GET['pwmisc_duplicate_skipped'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-
-		if ( $has_bulk_notice ) {
-			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Redirect summary counts from bulk handler.
-			$raw_duplicated = $_GET['pwmisc_duplicated'] ?? 0;
-			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Redirect summary counts from bulk handler.
-			$raw_skipped = $_GET['pwmisc_duplicate_skipped'] ?? 0;
-			$duplicated  = is_scalar( $raw_duplicated ) ? absint( wp_unslash( (string) $raw_duplicated ) ) : 0;
-			$skipped     = is_scalar( $raw_skipped ) ? absint( wp_unslash( (string) $raw_skipped ) ) : 0;
-			$messages    = array();
-
-			if ( 0 < $duplicated ) {
-				$messages[] = sprintf(
-					/* translators: %s: Number of duplicated posts. */
-					_n( '%s post duplicated.', '%s posts duplicated.', $duplicated, 'presswow-miscellaneous' ),
-					number_format_i18n( $duplicated )
-				);
-			} else {
-				$messages[] = __( 'No posts were duplicated.', 'presswow-miscellaneous' );
-			}
-
-			if ( 0 < $skipped ) {
-				$messages[] = sprintf(
-					/* translators: %s: Number of skipped posts. */
-					_n( '%s post skipped.', '%s posts skipped.', $skipped, 'presswow-miscellaneous' ),
-					number_format_i18n( $skipped )
-				);
-			}
-
-			printf(
-				'<div class="notice %s is-dismissible"><p>%s</p></div>',
-				esc_attr( 0 < $duplicated ? 'notice-success' : 'notice-error' ),
-				esc_html( implode( ' ', $messages ) )
-			);
-
-			return;
-		}
-
-		$transient_key = 'pwmisc_clone_notice_' . get_current_user_id();
-		$new_id        = get_transient( $transient_key );
-
-		if ( ! $new_id ) {
-			return;
-		}
-
-		delete_transient( $transient_key );
-
-		$edit_link = get_edit_post_link( (int) $new_id );
-		$suffix    = $edit_link
-		? sprintf( ' <a href="%s">%s</a>.', esc_url( $edit_link ), esc_html__( 'Edit the clone', 'presswow-miscellaneous' ) )
-		: '';
-
-		printf(
-			'<div class="notice notice-success is-dismissible"><p>%s%s</p></div>',
-			esc_html__( 'Post cloned successfully.', 'presswow-miscellaneous' ),
-			wp_kses( $suffix, array( 'a' => array( 'href' => array() ) ) )
-		);
+		return '' !== $create_cap && current_user_can( $create_cap );
 	}
 
 	/**

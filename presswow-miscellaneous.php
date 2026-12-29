@@ -56,43 +56,7 @@ add_filter( 'pwmlang_option_paths', 'pwmisc_register_multilanguage_option_paths'
 
 require_once PWMISC_PATH . 'src/Generated/Plugin_Kernel.php';
 
-/**
- * Check plugin requirements.
- *
- * @return bool True if requirements are met.
- */
-function pwmisc_check_requirements(): bool {
-	return \PressWOW\Miscellaneous\Generated\Plugin_Kernel::check_requirements();
-}
-
-/**
- * Load Composer autoloader.
- *
- * @return bool True if autoloader loaded successfully.
- */
-function pwmisc_load_autoloader(): bool {
-	return \PressWOW\Miscellaneous\Generated\Plugin_Kernel::load_autoloader();
-}
-
-/**
- * Initialize the plugin.
- *
- * @return void
- */
-function pwmisc_init(): void {
-	\PressWOW\Miscellaneous\Generated\Plugin_Kernel::boot();
-}
-add_action( 'plugins_loaded', 'pwmisc_init' );
-
-/**
- * Initialize the generated PressWOW Console update client.
- *
- * @return void
- */
-function pwmisc_init_update_checker(): void {
-	\PressWOW\Miscellaneous\Generated\Plugin_Kernel::init_update_checker();
-}
-add_action( 'init', 'pwmisc_init_update_checker' );
+\PressWOW\Miscellaneous\Generated\Plugin_Kernel::register_hooks();
 
 /**
  * Unschedule every cron hook registered by PressWOW Miscellaneous.
@@ -130,7 +94,7 @@ function pwmisc_activate( mixed $network_wide = false ): void {
  * @return void
  */
 function pwmisc_deactivate( mixed $network_wide = false ): void {
-	if ( (bool) $network_wide && function_exists( 'is_multisite' ) && is_multisite() && function_exists( 'get_sites' ) ) {
+	if ( (bool) $network_wide && is_multisite() ) {
 		$site_ids = get_sites(
 			array(
 				'fields' => 'ids',
@@ -138,19 +102,17 @@ function pwmisc_deactivate( mixed $network_wide = false ): void {
 			)
 		);
 
-		if ( is_array( $site_ids ) ) {
-			foreach ( $site_ids as $site_id ) {
-				switch_to_blog( (int) $site_id );
-				try {
-					pwmisc_unschedule_all_cron_hooks();
-					flush_rewrite_rules();
-				} finally {
-					restore_current_blog();
-				}
+		foreach ( $site_ids as $site_id ) {
+			switch_to_blog( (int) $site_id );
+			try {
+				pwmisc_unschedule_all_cron_hooks();
+				flush_rewrite_rules();
+			} finally {
+				restore_current_blog();
 			}
-
-			return;
 		}
+
+		return;
 	}
 
 	pwmisc_unschedule_all_cron_hooks();

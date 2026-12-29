@@ -3,8 +3,8 @@
 ## Compatibility Rules
 
 - No dependency on other PressWOW plugins. Detect with `defined( 'PWMISC_VERSION' )` and check active feature surfaces (post types, blocks, shortcodes, REST routes) before consuming them.
-- Feature classes and internal services are private; integrate via WordPress hooks, REST routes, Abilities API, blocks, shortcode, or documented data contracts.
-- Optional multilingual support prefers PressWOW Multi-Language (`pwmlang_*`) over Polylang (`pll_*`) when both are active. On sites running PressWOW Multi-Language, manually deactivate `polylang-enhancements` under **Tools > Available Tools** because Multi-Language provides the same `[translation-url]` contract.
+- Integrate through documented hooks, REST routes, abilities, blocks and stored data. Feature classes and services are private.
+- PressWOW Multi-Language optionally provides language-aware queries, translations and option paths. It owns `[translation-url]`. Miscellaneous does not register the shortcode.
 
 ## Updates and Constants
 
@@ -27,7 +27,7 @@ Namespace: `pwmisc/v1`.
 | Method and route | Access | Contract |
 | --- | --- | --- |
 | `GET /youtube-latest?channel_id={id}` | `edit_posts` | Requires `channel_id`. Returns `{"videoId": string, "embedUrl": string}` or `no_video` (`404`). Cached 15 minutes (`pwmisc_yt_latest_{md5}`, with 2-minute negative caching on failures). |
-| `GET /reusable-blocks?post={id}` | `edit_posts` | Optional host `post` ID. Returns `[{"id": number, "title": string}]` filtered by host PressWOW Multi-Language language, current request language, or Polylang language; lists all published sources if no language applies. |
+| `GET /reusable-blocks?post={id}` | `edit_posts` | Optional host `post` ID. Returns `[{"id": number, "title": string}]` filtered by the host language or current language when a host is supplied. Without a language constraint the route lists all published sources. |
 
 ## WordPress Abilities API
 
@@ -41,23 +41,22 @@ Category `presswow-miscellaneous` (`wp_abilities_api_categories_init`) and read-
 
 ## Data Contracts
 
-- `pwmisc_active_features`: autoloaded array of active slugs (`admin-overflow-menu`, `auto-updates`, `clean-admin`, `clone-post`, `custom-404-page`, `depublication`, `group-alignment`, `hide-title-prefixes`, `latest-youtube-video`, `microsoft-exchange-smtp-relay`, `page-ordering`, `polylang-enhancements`, `popup`, `reusable-blocks`, `svg-upload`, `tab-away-message`, `toc-exclude`).
+- `pwmisc_active_features`: autoloaded array of active slugs (`admin-overflow-menu`, `auto-updates`, `clean-admin`, `clone-post`, `custom-404-page`, `depublication`, `group-alignment`, `hide-title-prefixes`, `latest-youtube-video`, `microsoft-exchange-smtp-relay`, `page-ordering`, `popup`, `reusable-blocks`, `svg-upload`, `tab-away-message`, `toc-exclude`).
 - `pwmisc_feature_{feature_slug}_settings`: non-autoloaded option arrays behind `Admin\Feature_Settings`; unknown stored keys survive updates, and autoload flags are internal.
 - `pwmisc_popup`: private, REST-enabled CPT (`wp/v2/pwmisc_popup`, `multilanguage` support) with REST-visible `_pwmisc_popup_*` meta.
 - `pwmisc_reuse_block`: private, REST-enabled CPT (`wp/v2/pwmisc_reuse_block`, revisions, `multilanguage` support). `pwmisc/reusable-block` persists `ref` and `overrides` (`tagName`, `align`, `className`, `style`, `backgroundColor`, `textColor`, `gradient`, `fontSize`, `fontFamily`, `borderColor`, `layout`, `ariaLabel`, `anchor`); associative maps merge recursively, lists replace, `null` deletes, and unknown/mistyped keys are ignored.
-- `pwmisc_email_log`: private internal CPT (`post_status: private`) storing queued/sent/failed SMTP Relay messages (`_pwmisc_email_*` meta, 14-day retention).
+- `pwmisc_email_log`: private internal CPT (`post_status: private`) storing queued/sent/failed SMTP Relay messages (`_pwmisc_email_*` meta, fixed 14-day retention).
 - `_pwmisc_depublication_date`: REST-visible `Y-m-d\TH:i:s` string (site timezone; ISO UTC/offset values are converted on write) on supported public post types excluding `attachment`, `wp_template`, and `wp_template_part`; requires both the post type's `publish_posts` capability and per-post `edit_post`.
-- Clone Post preserves source language via PressWOW Multi-Language or Polylang without joining a translation group and excludes Polylang taxonomies/meta (`language`, `post_translations`, `_pll*`, `pll_*`), core lock/trash/old-slug meta, and `_pwsocimg_*`.
+- Clone Post copies the source language without joining the translation group. It excludes core lock, trash and old-slug metadata and generated Social Image metadata.
 
-## Actions, Filters, Blocks, and Shortcode
+## Actions, Filters and Blocks
 
 - `pwmisc_post_depublished( int $post_id, string $target_status )`: fires after Depublication moves a post to `pending` or `draft`.
-- Page Ordering filters/actions: `simple_page_ordering_is_sortable`, `simple_page_ordering_edit_rights`, `simple_page_ordering_limit`, `simple_page_ordering_pre_order_posts`, `simple_page_ordering_ordered_posts`.
+- `pwmisc_feature_deactivated( string $slug )` fires once per removed slug when `pwmisc_active_features` is updated, including direct option updates. Whole-plugin deactivation has separate lifecycle callbacks.
 - Custom 404 Page: filters `pre_handle_404` and `redirect_canonical`; reads `pwmisc_custom_404_page_id` from `pwmisc_feature_custom_404_page_settings` and resolves translations when available.
 - Tab Away Message: registers `pwmisc_feature_tab_away_message_settings.pwmisc_tab_away_text` via `pwmlang_option_paths` before `plugins_loaded` while active.
 - Blocks (registered only when active): `pwmisc/latest-youtube-video` (`channelId`, `caption`, `allowResponsive`), `pwmisc/reusable-block` (`ref`, `overrides`, plus 13 `local`-role Group attributes).
 - Core block extensions: `toc-exclude` overrides `core/table-of-contents` `render_callback` (and registers fallback when absent), adds `excludeFromToc` to `core/heading`, and emits `data-toc-exclude="true"`; `group-alignment` adds `left`/`right` alignment and `sideAlignWidth` (`20`-`80`, default `50`) to `core/group`.
-- Shortcode (`polylang-enhancements`): `[translation-url de]` / `[translation-url lang="de"]` emits `//translation-url-{language}` resolved on frontend HTML responses to exact translation URL, language home URL, or site home URL (empty code returns `''`; unknown/inactive leaves token unchanged).
 
 ## Popup Themes, Accessibility, and Anchors
 

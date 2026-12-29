@@ -13,6 +13,7 @@ namespace PressWOW\Miscellaneous\Features\Custom404Page;
 
 use PressWOW\Miscellaneous\Admin\Feature_Settings;
 use PressWOW\Miscellaneous\Contracts\Feature_Interface;
+use PressWOW\Miscellaneous\Services\Multilingual;
 use WP_Query;
 
 /**
@@ -24,15 +25,6 @@ class Feature implements Feature_Interface {
 	 * Feature settings option name.
 	 */
 	private const OPTION_NAME = 'pwmisc_feature_custom_404_page_settings';
-
-	/**
-	 * Setting defaults.
-	 *
-	 * @var array<string, mixed>
-	 */
-	private const DEFAULTS = array(
-		'pwmisc_custom_404_page_id' => 0,
-	);
 
 	/**
 	 * Whether this request is serving the custom 404 page.
@@ -52,10 +44,6 @@ class Feature implements Feature_Interface {
 	/**
 	 * Replace a frontend 404 main query with the selected page.
 	 *
-	 * Returning true short-circuits WordPress's default 404 handling after this
-	 * method has sent the 404 headers itself. The query remains a page query so
-	 * templates and downstream hooks can treat it like the selected page.
-	 *
 	 * @param mixed $preempt Whether to short-circuit default header status handling.
 	 * @param mixed $query   WordPress main query object.
 	 * @return mixed
@@ -67,53 +55,45 @@ class Feature implements Feature_Interface {
 
 		$this->serving_custom_404 = false;
 
-		$selected_page_id = $this->get_selected_page_id();
+		$selected_page_id = absint( Feature_Settings::get_value( self::OPTION_NAME, 'pwmisc_custom_404_page_id', 0 ) );
 		if ( 0 === $selected_page_id ) {
 			return false;
 		}
 
-		$page_id = $this->get_current_language_page_id( $selected_page_id );
-		$page    = $this->get_valid_404_page( $page_id );
-
-		if ( null === $page && $page_id !== $selected_page_id ) {
+		$page_id = Multilingual::translate_post_id( $selected_page_id );
+		if ( ! $this->is_valid_404_page( $page_id ) ) {
+			if ( $page_id === $selected_page_id || ! $this->is_valid_404_page( $selected_page_id ) ) {
+				return false;
+			}
 			$page_id = $selected_page_id;
-			$page    = $this->get_valid_404_page( $page_id );
 		}
 
-		if ( null === $page ) {
-			return false;
-		}
-
-		$query_args = array(
-			'page_id'             => $page_id,
-			'post_type'           => 'page',
-			'post_status'         => array( 'publish', 'private' ),
-			'posts_per_page'      => 1,
-			'no_found_rows'       => true,
-			'ignore_sticky_posts' => true,
+		$language   = Multilingual::post_language( $page_id );
+		$query_args = array_merge(
+			array(
+				'page_id'             => $page_id,
+				'post_type'           => 'page',
+				'post_status'         => array( 'publish', 'private' ),
+				'posts_per_page'      => 1,
+				'no_found_rows'       => true,
+				'ignore_sticky_posts' => true,
+			),
+			Multilingual::query_args( $language )
 		);
 
-		if ( function_exists( 'pwmlang_get_post_language' ) ) {
-			$query_args['lang'] = '';
-			$language           = pwmlang_get_post_language( $page_id );
-			if ( '' !== $language ) {
-				$query_args['language'] = $language;
-			}
-		} else {
-			$query_args['lang'] = '';
-		}
-
-		$page_query = isset( $language ) && '' !== $language && function_exists( 'pwmlang_with_language' )
-		? pwmlang_with_language( $language, static fn(): WP_Query => new WP_Query( $query_args ) )
-		: new WP_Query( $query_args );
-
+		$page_query = Multilingual::with_language( $language, static fn(): WP_Query => new WP_Query( $query_args ) );
 		if ( ! $page_query instanceof WP_Query || empty( $page_query->posts ) || ! $page_query->post instanceof \WP_Post ) {
 			return false;
 		}
 
-		$this->replace_main_query( $page_query );
-		$this->serving_custom_404 = true;
+		global $wp_query, $wp_the_query, $post;
+		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited -- Intentionally swaps the main query so templates match the selected 404 page.
+		$wp_query     = $page_query;
+		$wp_the_query = $page_query;
+		$post         = $page_query->post;
+		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
 
+		$this->serving_custom_404 = true;
 		status_header( 404 );
 		nocache_headers();
 
@@ -130,18 +110,11 @@ class Feature implements Feature_Interface {
 	public function prevent_custom_404_canonical_redirect( mixed $redirect_url, mixed $requested_url = '' ): mixed {
 		unset( $requested_url );
 
-		if ( $this->serving_custom_404 ) {
-			return false;
-		}
-
-		return $redirect_url;
+		return $this->serving_custom_404 ? false : $redirect_url;
 	}
 
 	/**
 	 * Check whether WordPress core would mark this request as a 404.
-	 *
-	 * This mirrors WP::handle_404() closely so the feature only replaces
-	 * requests that core would otherwise treat as missing content.
 	 *
 	 * @param WP_Query $query WordPress main query object.
 	 * @return bool
@@ -170,7 +143,7 @@ class Feature implements Feature_Interface {
 		}
 
 		$author = $query->get( 'author' );
-		if ( $query->is_author() && is_numeric( $author ) && 0 < (int) $author && is_user_member_of_blog( (int) $author ) ) {
+		if ( $query->is_author() && is_numeric( $author ) && (int) $author > 0 && is_user_member_of_blog( (int) $author ) ) {
 			return false;
 		}
 
@@ -178,11 +151,7 @@ class Feature implements Feature_Interface {
 			return false;
 		}
 
-		if ( $query->is_home() || $query->is_search() || $query->is_feed() ) {
-			return false;
-		}
-
-		return true;
+		return ! ( $query->is_home() || $query->is_search() || $query->is_feed() );
 	}
 
 	/**
@@ -192,108 +161,29 @@ class Feature implements Feature_Interface {
 	 * @return bool
 	 */
 	private function query_has_found_content( WP_Query $query ): bool {
-		$content_found = true;
+		$page = $query->get( 'page' );
+		if ( $query->is_posts_page && ! empty( $page ) ) {
+			return false;
+		}
 
-		if ( $query->is_singular() ) {
-			$post = $query->post ?? null;
-			$page = $query->get( 'page' );
+		if ( $query->is_singular() && $query->post instanceof \WP_Post && ! empty( $page ) ) {
 			$next = '<!--nextpage-->';
-
-			if ( $post instanceof \WP_Post && ! empty( $page ) ) {
-				if ( str_contains( $post->post_content, $next ) ) {
-					$content_found = (int) trim( (string) $page, '/' ) <= ( substr_count( $post->post_content, $next ) + 1 );
-				} else {
-					$content_found = false;
-				}
-			}
+			return str_contains( $query->post->post_content, $next )
+			&& (int) trim( (string) $page, '/' ) <= ( substr_count( $query->post->post_content, $next ) + 1 );
 		}
 
-		if ( $query->is_posts_page && ! empty( $query->get( 'page' ) ) ) {
-			$content_found = false;
-		}
-
-		return $content_found;
+		return true;
 	}
 
 	/**
-	 * Resolve the selected page to the current Polylang language when possible.
-	 *
-	 * @param int $page_id Selected source page ID.
-	 * @return int Current-language page ID, or the original page ID as fallback.
-	 */
-	private function get_current_language_page_id( int $page_id ): int {
-		if ( function_exists( 'pwmlang_get_current_language' ) && function_exists( 'pwmlang_get_post_translation' ) ) {
-			$language = pwmlang_get_current_language();
-			if ( '' === $language ) {
-				return $page_id;
-			}
-
-			$translated_id = pwmlang_get_post_translation( $page_id, $language );
-
-			return 0 < $translated_id ? $translated_id : $page_id;
-		}
-
-		if ( ! function_exists( 'pll_current_language' ) || ! function_exists( 'pll_get_post' ) ) {
-			return $page_id;
-		}
-
-		$language = pll_current_language( 'slug' );
-		if ( ! is_string( $language ) || '' === $language ) {
-			return $page_id;
-		}
-
-		$translated_id = pll_get_post( $page_id, $language );
-		if ( ! is_int( $translated_id ) || 0 >= $translated_id ) {
-			return $page_id;
-		}
-
-		return $translated_id;
-	}
-
-	/**
-	 * Get a page if it can be rendered as the custom 404 response.
+	 * Check whether a page ID can be rendered as the custom 404 response.
 	 *
 	 * @param int $page_id Page ID.
-	 * @return \WP_Post|null
+	 * @return bool
 	 */
-	private function get_valid_404_page( int $page_id ): ?\WP_Post {
+	private function is_valid_404_page( int $page_id ): bool {
 		$page = get_post( $page_id );
 
-		if ( ! $page instanceof \WP_Post || 'page' !== $page->post_type || ! in_array( $page->post_status, array( 'publish', 'private' ), true ) ) {
-			return null;
-		}
-
-		return $page;
-	}
-
-	/**
-	 * Replace the global main query with the selected page query.
-	 *
-	 * @param WP_Query $page_query Query for the selected page.
-	 * @return void
-	 */
-	private function replace_main_query( WP_Query $page_query ): void {
-		global $wp_query, $wp_the_query, $post;
-
-		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited -- This feature intentionally swaps the main query so page templates and conditional tags match the selected 404 page.
-		$wp_query     = $page_query;
-		$wp_the_query = $page_query;
-		$post         = $page_query->post;
-		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
-	}
-
-	/**
-	 * Get the selected custom 404 page ID.
-	 *
-	 * @return int
-	 */
-	private function get_selected_page_id(): int {
-		return absint(
-			Feature_Settings::get_value(
-				self::OPTION_NAME,
-				'pwmisc_custom_404_page_id',
-				self::DEFAULTS['pwmisc_custom_404_page_id']
-			)
-		);
+		return $page instanceof \WP_Post && 'page' === $page->post_type && in_array( $page->post_status, array( 'publish', 'private' ), true );
 	}
 }

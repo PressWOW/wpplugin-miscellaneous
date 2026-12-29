@@ -1,9 +1,6 @@
 /**
  * Depublication — Gutenberg editor sidebar panel.
  *
- * Adds a "Depublication" panel to the post sidebar with radio buttons
- * to enable/disable scheduled depublication and a DateTimePicker.
- *
  * @package
  */
 
@@ -22,74 +19,21 @@ import {
 	shouldRenderDepublicationPanel,
 } from './entity-support';
 
-/**
- * Depublication sidebar panel component.
- */
-function DepublicationPanel() {
-	const postType = useSelect(
-		( select ) => select( editorStore ).getCurrentPostType(),
-		[]
-	);
-	const postId = useSelect(
-		( select ) => select( editorStore ).getCurrentPostId(),
-		[]
-	);
+const MODE_OPTIONS = [
+	{ label: __( "Don't plan", 'presswow-miscellaneous' ), value: 'none' },
+	{
+		label: __( 'Plan depublication', 'presswow-miscellaneous' ),
+		value: 'plan',
+	},
+];
 
-	const supportedPostTypes =
-		window.pwmiscDepublication?.supportedPostTypes || [];
-
-	if (
-		! shouldRenderDepublicationPanel( {
-			postType,
-			postId,
-			supportedPostTypes,
-		} )
-	) {
-		return null;
-	}
-
-	return <DepublicationPanelFields postType={ postType } />;
-}
-
-/**
- * Depublication panel fields for supported post types.
- *
- * @param {Object} props          Component props.
- * @param {string} props.postType Current post type.
- */
 function DepublicationPanelFields( { postType } ) {
 	const [ meta, setMeta ] = useEntityProp( 'postType', postType, 'meta' );
-
 	const depublicationDate = meta?._pwmisc_depublication_date || '';
 	const isEnabled = depublicationDate !== '';
 	const siteTimezone = window.pwmiscDepublication?.timezone || '';
-
-	const handleModeChange = ( value ) => {
-		if ( value === 'none' ) {
-			setMeta( { _pwmisc_depublication_date: '' } );
-		} else if ( value === 'plan' && ! depublicationDate ) {
-			// Set a default date 30 days from now in the WordPress site timezone.
-			setMeta( {
-				_pwmisc_depublication_date: createDefaultDepublicationDate(
-					new Date(),
-					siteTimezone
-				),
-			} );
-		}
-	};
-
-	const handleDateChange = ( newDate ) => {
-		if ( ! newDate ) {
-			setMeta( { _pwmisc_depublication_date: '' } );
-			return;
-		}
-		setMeta( {
-			_pwmisc_depublication_date: normalizeDepublicationDate(
-				newDate,
-				siteTimezone
-			),
-		} );
-	};
+	const setDate = ( value ) =>
+		setMeta( { _pwmisc_depublication_date: value } );
 
 	return (
 		<PluginDocumentSettingPanel
@@ -100,31 +44,58 @@ function DepublicationPanelFields( { postType } ) {
 			<Flex direction="column" gap={ 4 } align="stretch">
 				<RadioControl
 					selected={ isEnabled ? 'plan' : 'none' }
-					options={ [
-						{
-							label: __( "Don't plan", 'presswow-miscellaneous' ),
-							value: 'none',
-						},
-						{
-							label: __(
-								'Plan depublication',
-								'presswow-miscellaneous'
-							),
-							value: 'plan',
-						},
-					] }
-					onChange={ handleModeChange }
+					options={ MODE_OPTIONS }
+					onChange={ ( value ) => {
+						if ( value === 'none' ) {
+							setDate( '' );
+						} else if ( value === 'plan' && ! depublicationDate ) {
+							setDate(
+								createDefaultDepublicationDate(
+									new Date(),
+									siteTimezone
+								)
+							);
+						}
+					} }
 				/>
 				{ isEnabled && (
 					<DateTimePicker
 						currentDate={ depublicationDate }
-						onChange={ handleDateChange }
+						onChange={ ( next ) =>
+							setDate(
+								next
+									? normalizeDepublicationDate(
+											next,
+											siteTimezone
+										)
+									: ''
+							)
+						}
 						is12Hour={ false }
 					/>
 				) }
 			</Flex>
 		</PluginDocumentSettingPanel>
 	);
+}
+
+function DepublicationPanel() {
+	const { postType, postId } = useSelect( ( select ) => {
+		const editor = select( editorStore );
+		return {
+			postType: editor.getCurrentPostType(),
+			postId: editor.getCurrentPostId(),
+		};
+	}, [] );
+
+	return shouldRenderDepublicationPanel( {
+		postType,
+		postId,
+		supportedPostTypes:
+			window.pwmiscDepublication?.supportedPostTypes || [],
+	} ) ? (
+		<DepublicationPanelFields postType={ postType } />
+	) : null;
 }
 
 registerPlugin( 'pwmisc-depublication', {

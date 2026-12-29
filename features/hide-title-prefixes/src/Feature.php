@@ -32,7 +32,7 @@ class Feature implements Feature_Interface {
 	 * Return the plain title format expected by get_the_title().
 	 *
 	 * @param mixed $format Existing title format.
-	 * @return string Plain sprintf title format.
+	 * @return string
 	 */
 	public function remove_title_prefix_format( mixed $format = '' ): string {
 		unset( $format );

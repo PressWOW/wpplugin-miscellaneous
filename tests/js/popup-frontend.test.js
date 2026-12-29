@@ -749,6 +749,57 @@ describe( 'popup frontend script', () => {
 		}
 	);
 
+	it( 'keeps sibling exit-intent and scroll triggers active while user_activity delay is pending', () => {
+		start( [
+			popupConfig( {
+				triggers: [ 'user_activity', 'exit_intent' ],
+				activityDelay: 10,
+			} ),
+		] );
+		document.dispatchEvent( new Event( 'mousemove' ) );
+		expect( visibleIds() ).toEqual( [] );
+
+		const leave = new window.MouseEvent( 'mouseleave', { clientY: 0 } );
+		document.documentElement.dispatchEvent( leave );
+		expect( visibleIds() ).toEqual( [ '7' ] );
+		document
+			.querySelector( '.pwmisc-popup--active .pwmisc-popup__close' )
+			.click();
+
+		// Also verify scroll_percent survives an earlier keydown while activityDelay is pending.
+		document.body.innerHTML = '';
+		renderTemplate();
+		localStorage.clear();
+		sessionStorage.clear();
+		Object.defineProperty( document.documentElement, 'scrollHeight', {
+			value: 1000,
+			configurable: true,
+		} );
+		Object.defineProperty( document.documentElement, 'clientHeight', {
+			value: 200,
+			configurable: true,
+		} );
+		Object.defineProperty( window, 'scrollY', {
+			value: 500,
+			configurable: true,
+		} );
+
+		start( [
+			popupConfig( {
+				triggers: [ 'user_activity', 'scroll_percent' ],
+				activityDelay: 10,
+				scrollPercent: 50,
+			} ),
+		] );
+		document.dispatchEvent(
+			new window.KeyboardEvent( 'keydown', { key: 'a' } )
+		);
+		expect( visibleIds() ).toEqual( [] );
+
+		window.dispatchEvent( new Event( 'scroll' ) );
+		expect( visibleIds() ).toEqual( [ '7' ] );
+	} );
+
 	it( 'ignores empty anchors and missing templates without blocking other candidates', () => {
 		changeHash( '#offer' );
 		renderTemplate( 9 );

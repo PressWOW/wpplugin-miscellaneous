@@ -12,48 +12,15 @@ import {
 	stripTrailingEmptyParagraphs,
 } from './overrides';
 
-const GROUP_SETTING_DEFAULTS = {
-	tagName: 'div',
-};
+const GROUP_SETTING_DEFAULTS = { tagName: 'div' };
+const COLUMNS_DEFAULT_LAYOUT = { type: 'flex', flexWrap: 'nowrap' };
+const VERTICAL_ALIGNMENTS = [ 'top', 'center', 'bottom' ];
 
-const COLUMNS_DEFAULT_LAYOUT = {
-	type: 'flex',
-	flexWrap: 'nowrap',
-};
-
-/**
- * Build the structural classes owned by a source Columns container.
- *
- * @param {Object} attributes Complete source Columns attributes.
- * @return {string} Core Columns class names.
- */
-function columnsClassName( attributes = {} ) {
-	const classes = [ 'wp-block-columns' ];
-	const verticalAlignment = attributes.verticalAlignment;
-
-	if ( [ 'top', 'center', 'bottom' ].includes( verticalAlignment ) ) {
-		classes.push( `are-vertically-aligned-${ verticalAlignment }` );
-	}
-
-	if ( false === attributes.isStackedOnMobile ) {
-		classes.push( 'is-not-stacked-on-mobile' );
-	}
-
-	return classes.join( ' ' );
-}
-
-/**
- * Return a stable JSON representation of an attribute tree.
- *
- * @param {unknown} value Value to serialize.
- * @return {string} Stable representation.
- */
-function stableStringify( value ) {
+const stableStringify = ( value ) => {
 	if ( Array.isArray( value ) ) {
 		return `[${ value.map( stableStringify ).join( ',' ) }]`;
 	}
-
-	if ( value && 'object' === typeof value ) {
+	if ( value && typeof value === 'object' ) {
 		return `{${ Object.keys( value )
 			.sort()
 			.map(
@@ -64,126 +31,83 @@ function stableStringify( value ) {
 			)
 			.join( ',' ) }}`;
 	}
-
 	return JSON.stringify( value );
-}
+};
 
-/**
- * Derive temporary Group settings and controlled preview blocks from a source.
- *
- * @param {Object[]} blocks         Parsed source blocks.
- * @param {Object}   savedOverrides Persisted instance overrides.
- * @return {Object} Derived source state.
- */
 export function deriveSourceState( blocks = [], savedOverrides = {} ) {
 	const cleaned = stripTrailingEmptyParagraphs( blocks );
-	const sourceGroup =
-		1 === cleaned.length && 'core/group' === cleaned[ 0 ]?.name
-			? cleaned[ 0 ]
-			: null;
-	const sourceColumns =
-		1 === cleaned.length && 'core/columns' === cleaned[ 0 ]?.name
-			? cleaned[ 0 ]
-			: null;
-	const baseSettings = filterGroupSettings(
-		sourceGroup?.attributes || sourceColumns?.attributes || {}
-	);
+	const only = cleaned.length === 1 ? cleaned[ 0 ] : null;
+	const sourceGroup = only?.name === 'core/group' ? only : null;
+	const sourceColumns = only?.name === 'core/columns' ? only : null;
+	const container = sourceGroup || sourceColumns;
+	const baseSettings = filterGroupSettings( container?.attributes || {} );
 
 	if ( sourceColumns && baseSettings.layout === undefined ) {
 		baseSettings.layout = { ...COLUMNS_DEFAULT_LAYOUT };
 	}
 
-	const effectiveSettings = mergeOverrides(
-		baseSettings,
-		filterGroupSettings( savedOverrides )
-	);
-
 	const state = {
 		baseSettings,
-		effectiveSettings,
-		previewBlocks:
-			sourceGroup || sourceColumns
-				? ( sourceGroup || sourceColumns ).innerBlocks || []
-				: cleaned,
-		isSingleGroup: !! sourceGroup,
+		effectiveSettings: mergeOverrides(
+			baseSettings,
+			filterGroupSettings( savedOverrides )
+		),
+		previewBlocks: container ? container.innerBlocks || [] : cleaned,
+		isSingleGroup: Boolean( sourceGroup ),
 	};
 
-	if ( sourceColumns ) {
-		return {
-			...state,
-			isFlattenedContainer: true,
-			containerClassName: 'wp-block-columns',
-			sourceContainerAttributes: sourceColumns.attributes || {},
-			sourceContainerClassName: columnsClassName(
-				sourceColumns.attributes || {}
-			),
-		};
+	if ( ! sourceColumns ) {
+		return state;
 	}
 
-	return state;
+	const attrs = sourceColumns.attributes || {};
+	const classes = [
+		'wp-block-columns',
+		...( VERTICAL_ALIGNMENTS.includes( attrs.verticalAlignment )
+			? [ `are-vertically-aligned-${ attrs.verticalAlignment }` ]
+			: [] ),
+		...( attrs.isStackedOnMobile === false
+			? [ 'is-not-stacked-on-mobile' ]
+			: [] ),
+	];
+
+	return {
+		...state,
+		isFlattenedContainer: true,
+		containerClassName: 'wp-block-columns',
+		sourceContainerAttributes: attrs,
+		sourceContainerClassName: classes.join( ' ' ),
+	};
 }
 
-/**
- * Calculate the persistable Group-setting diff against the source base.
- *
- * @param {Object} current        Current effective local settings.
- * @param {Object} base           Source Group settings.
- * @param {Object} savedOverrides Currently saved overrides.
- * @return {Object} Allowlisted overrides, including null deletion markers.
- */
 export function diffGroupSettings(
 	current = {},
 	base = {},
 	savedOverrides = {}
 ) {
 	const overrides = {};
-
-	GROUP_SETTING_KEYS.forEach( ( key ) => {
+	for ( const key of GROUP_SETTING_KEYS ) {
 		if (
-			null === savedOverrides[ key ] &&
+			savedOverrides[ key ] === null &&
 			base[ key ] !== undefined &&
-			Object.prototype.hasOwnProperty.call(
-				GROUP_SETTING_DEFAULTS,
-				key
-			) &&
+			Object.hasOwn( GROUP_SETTING_DEFAULTS, key ) &&
 			deepDiff( current[ key ], GROUP_SETTING_DEFAULTS[ key ] ) ===
 				undefined
 		) {
 			overrides[ key ] = null;
-			return;
+			continue;
 		}
-
 		const diff = deepDiff( current[ key ], base[ key ] );
-
 		if ( diff !== undefined ) {
 			overrides[ key ] = diff;
 		}
-	} );
-
+	}
 	return overrides;
 }
 
-/**
- * Whether a newly calculated override diff needs to be persisted.
- *
- * @param {Object} nextOverrides  Newly calculated overrides.
- * @param {Object} savedOverrides Currently saved overrides.
- * @return {boolean} Whether the saved attribute should change.
- */
-export function shouldSaveOverrides( nextOverrides = {}, savedOverrides = {} ) {
-	return (
-		stableStringify( nextOverrides ) !== stableStringify( savedOverrides )
-	);
-}
+export const shouldSaveOverrides = ( next = {}, saved = {} ) =>
+	stableStringify( next ) !== stableStringify( saved );
 
-/**
- * Merge settings edited after a source request began onto its fresh result.
- *
- * @param {Object} effectiveSettings    Fresh source settings plus saved overrides.
- * @param {Object} requestStartSettings Local settings when the request started.
- * @param {Object} currentSettings      Local settings when the request resolved.
- * @return {{effectiveSettings: Object, pendingChanges: Object}} Merged state.
- */
 export function mergePendingLocalSettings(
 	effectiveSettings = {},
 	requestStartSettings = {},
@@ -193,60 +117,21 @@ export function mergePendingLocalSettings(
 		currentSettings,
 		requestStartSettings
 	);
-
 	return {
 		effectiveSettings: mergeOverrides( effectiveSettings, pendingChanges ),
 		pendingChanges,
 	};
 }
 
-/**
- * Whether a resolved source response needs to rehydrate temporary state.
- *
- * The REST signature contains the source reference and modified timestamp.
- *
- * @param {string}  previousSignature Last hydrated source signature.
- * @param {string}  nextSignature     Resolved source signature.
- * @param {boolean} resolved          Whether the source request has resolved.
- * @return {boolean} Whether source-derived editor state should be refreshed.
- */
-export function shouldHydrateSource(
-	previousSignature,
-	nextSignature,
-	resolved
-) {
-	return (
-		!! resolved && !! nextSignature && previousSignature !== nextSignature
-	);
-}
+export const shouldHydrateSource = ( prevSig, nextSig, resolved ) =>
+	Boolean( resolved && nextSig ) && prevSig !== nextSig;
 
-/**
- * Block attribute update for selecting a different linked source.
- *
- * @param {number} ref New source post ID.
- * @return {{ref: number, overrides: undefined}} Linked-state update.
- */
-export function nextLinkedSource( ref ) {
-	return {
-		ref,
-		overrides: undefined,
-	};
-}
+export const nextLinkedSource = ( ref ) => ( { ref, overrides: undefined } );
 
-/**
- * Empty temporary state for a failed source load.
- *
- * Saved overrides are deliberately returned untouched for later recovery.
- *
- * @param {Object} savedOverrides Persisted instance overrides.
- * @return {Object} Cleared temporary state with preserved saved overrides.
- */
-export function createFailedSourceState( savedOverrides = {} ) {
-	return {
-		baseSettings: {},
-		effectiveSettings: {},
-		previewBlocks: [],
-		isSingleGroup: false,
-		savedOverrides,
-	};
-}
+export const createFailedSourceState = ( savedOverrides = {} ) => ( {
+	baseSettings: {},
+	effectiveSettings: {},
+	previewBlocks: [],
+	isSingleGroup: false,
+	savedOverrides,
+} );

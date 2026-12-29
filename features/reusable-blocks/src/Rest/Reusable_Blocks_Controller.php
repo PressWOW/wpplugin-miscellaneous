@@ -3,11 +3,7 @@
  * REST controller for listing reusable blocks in the editor.
  *
  * Exposes GET /pwmisc/v1/reusable-blocks?post=<id>, returning published
- * reusable blocks. When a multilingual provider is active and the given post
- * or current request resolves to a language, the list is filtered to that
- * language so the editor only offers same-language sources. Language
- * resolution happens server-side to avoid fragile language detection in the
- * block editor JavaScript.
+ * reusable blocks optionally filtered to the host post or request language.
  *
  * @package PressWOW\Miscellaneous\Features\ReusableBlocks\Rest
  */
@@ -17,6 +13,7 @@ declare( strict_types=1 );
 namespace PressWOW\Miscellaneous\Features\ReusableBlocks\Rest;
 
 use PressWOW\Miscellaneous\Features\ReusableBlocks\Feature;
+use PressWOW\Miscellaneous\Services\Multilingual;
 use WP_REST_Request;
 use WP_REST_Response;
 use WP_REST_Server;
@@ -71,7 +68,13 @@ final class Reusable_Blocks_Controller {
 	 * @return WP_REST_Response
 	 */
 	public function get_items( WP_REST_Request $request ): WP_REST_Response {
-		$base_query_args = array_merge(
+		$post_id  = (int) $request->get_param( 'post' );
+		$language = '';
+		if ( $post_id > 0 ) {
+			$post_lang = Multilingual::post_language( $post_id );
+			$language  = '' !== $post_lang ? $post_lang : Multilingual::current_language();
+		}
+		$base_args = array_merge(
 			array(
 				'post_type'        => Feature::POST_TYPE,
 				'post_status'      => 'publish',
@@ -83,93 +86,29 @@ final class Reusable_Blocks_Controller {
 				'no_found_rows'    => true,
 				'suppress_filters' => false,
 			),
-			$this->get_language_query_args( (int) $request->get_param( 'post' ) )
+			Multilingual::query_args( $language )
 		);
-
-		$posts = $this->fetch_published_blocks( $base_query_args );
-
-		$items = array();
-
-		foreach ( $posts as $post ) {
-			$title = get_the_title( $post );
-
-			if ( '' === trim( $title ) ) {
-				/* translators: %d: reusable block post ID. */
-				$title = sprintf( __( '(no title) #%d', 'presswow-miscellaneous' ), $post->ID );
-			}
-
-			$items[] = array(
-				'id'    => (int) $post->ID,
-				'title' => html_entity_decode( $title, ENT_QUOTES, get_bloginfo( 'charset' ) ),
-			);
-		}
-
-		return new WP_REST_Response( $items, 200 );
-	}
-
-	/**
-	 * Fetch published reusable blocks in bounded batches.
-	 *
-	 * @param array<string, mixed> $base_query_args Base get_posts arguments.
-	 * @param int                  $batch_size      Maximum posts fetched per query batch.
-	 * @return array<int, \WP_Post>
-	 */
-	private function fetch_published_blocks( array $base_query_args, int $batch_size = self::QUERY_BATCH_SIZE ): array {
-		$posts = array();
-		$paged = 1;
+		$charset   = get_bloginfo( 'charset' );
+		$items     = array();
+		$paged     = 1;
 
 		do {
-			$query_args                   = $base_query_args;
-			$query_args['posts_per_page'] = $batch_size;
-			$query_args['paged']          = $paged;
-
-			$batch       = get_posts( $query_args );
+			$batch       = get_posts( array_merge( $base_args, array( 'paged' => $paged ) ) );
 			$batch_count = count( $batch );
-			if ( 0 === $batch_count ) {
-				break;
-			}
-
 			foreach ( $batch as $post ) {
-				$posts[] = $post;
+				$title = get_the_title( $post );
+				if ( '' === trim( $title ) ) {
+					/* translators: %d: reusable block post ID. */
+					$title = sprintf( __( '(no title) #%d', 'presswow-miscellaneous' ), $post->ID );
+				}
+				$items[] = array(
+					'id'    => (int) $post->ID,
+					'title' => html_entity_decode( $title, ENT_QUOTES, $charset ),
+				);
 			}
-
 			++$paged;
-		} while ( $batch_count === $batch_size );
+		} while ( self::QUERY_BATCH_SIZE === $batch_count );
 
-		return $posts;
-	}
-
-	/**
-	 * Resolve provider query arguments for an editing-context post.
-	 *
-	 * @param int $post_id Post ID providing the editing context.
-	 * @return array{language?: string, lang?: string} Provider-specific query arguments.
-	 */
-	private function get_language_query_args( int $post_id ): array {
-		if ( $post_id <= 0 ) {
-			return array();
-		}
-
-		if ( function_exists( 'pwmlang_get_post_language' ) ) {
-			$language = pwmlang_get_post_language( $post_id );
-			if ( '' === $language && function_exists( 'pwmlang_get_current_language' ) ) {
-				$language = pwmlang_get_current_language();
-			}
-
-			return '' !== $language
-			? array(
-				'language' => $language,
-				'lang'     => '',
-			)
-			: array( 'lang' => '' );
-		}
-
-		if ( ! function_exists( 'pll_get_post_language' ) ) {
-			return array();
-		}
-
-		$language = pll_get_post_language( $post_id, 'slug' );
-
-		return is_string( $language ) && '' !== $language ? array( 'lang' => $language ) : array();
+		return new WP_REST_Response( $items, 200 );
 	}
 }

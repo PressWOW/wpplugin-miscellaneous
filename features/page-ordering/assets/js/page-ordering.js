@@ -1,29 +1,25 @@
 /**
  * Page Ordering administration controls.
  *
+ * Vanilla pointer drag-and-drop and floating sibling arrow controls.
+ *
  * @package
  */
-( function () {
+( () => {
 	'use strict';
 
-	const jQuery = window.jQuery;
-	const decodeEntities = window.wp.htmlEntities.decodeEntities;
-	const tbody = jQuery( '.wp-list-table tbody' );
 	const table = document.querySelector( '.wp-list-table' );
-	let busy = false;
-	const reloadPage =
-		window.pwmisc_page_ordering_reload ||
-		function () {
-			window.location.reload();
-		};
-
-	if ( ! table || 0 === tbody.length ) {
+	const tbody = table?.querySelector( 'tbody' );
+	const config = window.pwmisc_page_ordering_data;
+	if ( ! table || ! tbody || ! config ) {
 		return;
 	}
 
-	table.classList.add( 'pwmisc-po-table' );
+	const reloadPage =
+		window.pwmisc_page_ordering_reload ||
+		( () => window.location.reload() );
 
-	const strings = window.pwmisc_page_ordering_data.strings || {
+	const strings = config.strings || {
 		moveTop: 'Move %s to top',
 		moveUp: 'Move %s up',
 		moveDown: 'Move %s down',
@@ -32,208 +28,184 @@
 		dismiss: 'Dismiss this notice.',
 	};
 
-	function getPostId( row ) {
-		return row && row.id && 0 === row.id.indexOf( 'post-' )
-			? parseInt( row.id.substring( 5 ), 10 )
+	const ACTIONS = {
+		top: [
+			strings.moveTop,
+			'<path d="m17 11-5-5-5 5"/><path d="m17 18-5-5-5 5"/>',
+		],
+		up: [ strings.moveUp, '<path d="m18 15-6-6-6 6"/>' ],
+		down: [ strings.moveDown, '<path d="m6 9 6 6 6-6"/>' ],
+		bottom: [
+			strings.moveBottom,
+			'<path d="m7 6 5 5 5-5"/><path d="m7 13 5 5 5-5"/>',
+		],
+	};
+
+	const ROW_SELECTOR = ':scope > tr.iedit[id^="post-"]';
+	const DRAG_CANCEL =
+		'input, textarea, button, select, option, .inline-edit-row, .pwmisc-po-controls';
+
+	let busy = false;
+	let suppressClick = false;
+
+	table.classList.add( 'pwmisc-po-table' );
+	tbody.classList.add( 'pwmisc-po-sortable' );
+
+	const getPostId = ( row ) =>
+		row?.id?.startsWith( 'post-' )
+			? Number.parseInt( row.id.slice( 5 ), 10 ) || 0
 			: 0;
-	}
 
-	function getParentId( row, postId ) {
-		const parent = row.querySelector(
-			'#inline_' + postId + ' .post_parent'
-		);
-		return parent ? parseInt( parent.textContent, 10 ) || 0 : 0;
-	}
-
-	function buildHierarchy() {
+	const buildHierarchy = () => {
 		const entries = [];
 		const byId = {};
 		const siblings = {};
-		const rows = table.querySelectorAll( 'tbody > tr.iedit[id^="post-"]' );
-
-		Array.prototype.forEach.call( rows, function ( row ) {
+		for ( const row of tbody.querySelectorAll( ROW_SELECTOR ) ) {
 			const id = getPostId( row );
 			if ( ! id ) {
-				return;
+				continue;
 			}
-			const entry = { id, parentId: getParentId( row, id ), row };
+			const parentId =
+				Number.parseInt(
+					row.querySelector( `#inline_${ id } .post_parent` )
+						?.textContent || '0',
+					10
+				) || 0;
+			const entry = { id, parentId, row };
 			entries.push( entry );
 			byId[ id ] = entry;
-			siblings[ entry.parentId ] = siblings[ entry.parentId ] || [];
-			siblings[ entry.parentId ].push( entry );
-		} );
-
-		return { entries, byId, siblings };
-	}
-
-	function isDescendantOf( entry, ancestorId, hierarchy ) {
-		let parentId = entry.parentId;
-		const visited = {};
-		while ( parentId && ! visited[ parentId ] ) {
-			if ( parentId === ancestorId ) {
-				return true;
-			}
-			visited[ parentId ] = true;
-			parentId = hierarchy.byId[ parentId ]
-				? hierarchy.byId[ parentId ].parentId
-				: 0;
+			( siblings[ parentId ] ||= [] ).push( entry );
 		}
-		return false;
-	}
+		return { entries, byId, siblings };
+	};
 
-	function getSubtreeRows( entry, hierarchy ) {
-		const start = hierarchy.entries.indexOf( entry );
+	const getSubtreeRows = ( entry, hierarchy ) => {
+		if ( ! entry ) {
+			return [];
+		}
 		const rows = [ entry.row ];
-		for ( let i = start + 1; i < hierarchy.entries.length; i++ ) {
-			if (
-				! isDescendantOf( hierarchy.entries[ i ], entry.id, hierarchy )
+		const isDescendant = ( candidate ) => {
+			const seen = new Set();
+			for (
+				let pid = candidate.parentId;
+				pid && ! seen.has( pid );
+				pid = hierarchy.byId[ pid ]?.parentId || 0
 			) {
-				break;
+				if ( pid === entry.id ) {
+					return true;
+				}
+				seen.add( pid );
 			}
+			return false;
+		};
+		for (
+			let i = hierarchy.entries.indexOf( entry ) + 1;
+			i < hierarchy.entries.length &&
+			isDescendant( hierarchy.entries[ i ] );
+			i++
+		) {
 			rows.push( hierarchy.entries[ i ].row );
 		}
 		return rows;
-	}
+	};
 
-	function formatLabel( template, title ) {
-		return template.replace( '%s', function () {
-			return title;
-		} );
-	}
-
-	function createButton( action, entry ) {
-		const config = {
-			top: [ strings.moveTop, 'arrow-up-alt2', 2 ],
-			up: [ strings.moveUp, 'arrow-up-alt2', 1 ],
-			down: [ strings.moveDown, 'arrow-down-alt2', 1 ],
-			bottom: [ strings.moveBottom, 'arrow-down-alt2', 2 ],
-		}[ action ];
-		const titleElement = entry.row.querySelector(
-			'#inline_' + entry.id + ' .post_title'
-		);
-		const title = titleElement ? titleElement.textContent.trim() : '';
-		const label = formatLabel( config[ 0 ], title );
-		const button = document.createElement( 'button' );
-		button.type = 'button';
-		button.className = 'pwmisc-po-button button button-small';
-		button.dataset.pwmiscPoAction = action;
-		button.setAttribute( 'aria-label', label );
-		button.title = label;
-		for ( let iconIndex = 0; iconIndex < config[ 2 ]; iconIndex++ ) {
-			button.insertAdjacentHTML(
-				'beforeend',
-				'<span class="dashicons dashicons-' +
-					config[ 1 ] +
-					'" aria-hidden="true"></span>'
-			);
-		}
-		return button;
-	}
-
-	function addControlGroup( cell, position, actions, entry ) {
-		if ( 0 === actions.length ) {
-			return;
-		}
-		const group = document.createElement( 'span' );
-		group.className = 'pwmisc-po-controls pwmisc-po-controls--' + position;
-		actions.forEach( function ( action ) {
-			group.appendChild( createButton( action, entry ) );
-		} );
-		cell.appendChild( group );
-	}
-
-	function renderControls() {
+	const renderControls = () => {
 		table
 			.querySelectorAll( '.pwmisc-po-controls' )
-			.forEach( function ( controls ) {
-				controls.remove();
-			} );
+			.forEach( ( el ) => el.remove() );
 
 		const hierarchy = buildHierarchy();
-		hierarchy.entries.forEach( function ( entry ) {
+		for ( const entry of hierarchy.entries ) {
 			const siblings = hierarchy.siblings[ entry.parentId ] || [];
-			if ( 2 > siblings.length ) {
-				return;
+			if ( siblings.length < 2 ) {
+				continue;
 			}
-
-			let cell = entry.row.querySelector( '.column-title' );
+			const cell =
+				entry.row.querySelector( '.column-title' ) ||
+				entry.row.querySelector( '.row-title' )?.closest( 'td, th' );
 			if ( ! cell ) {
-				const rowTitle = entry.row.querySelector( '.row-title' );
-				cell = rowTitle ? rowTitle.closest( 'td, th' ) : null;
-			}
-			if ( ! cell ) {
-				return;
+				continue;
 			}
 			cell.classList.add( 'pwmisc-po-title-cell' );
 
+			const title =
+				entry.row
+					.querySelector( `#inline_${ entry.id } .post_title` )
+					?.textContent.trim() || '';
 			const index = siblings.indexOf( entry );
-			const upper = [];
-			const lower = [];
-			if ( 0 < index ) {
-				if ( 1 < index ) {
-					upper.push( 'top' );
-				}
-				upper.push( 'up' );
-			}
-			if ( index < siblings.length - 1 ) {
-				lower.push( 'down' );
-				if ( index < siblings.length - 2 ) {
-					lower.push( 'bottom' );
-				}
-			}
-			addControlGroup( cell, 'upper', upper, entry );
-			addControlGroup( cell, 'lower', lower, entry );
-		} );
-	}
+			const groups = [
+				[
+					'upper',
+					[
+						...( index > 1 ? [ 'top' ] : [] ),
+						...( index > 0 ? [ 'up' ] : [] ),
+					],
+				],
+				[
+					'lower',
+					[
+						...( index < siblings.length - 1 ? [ 'down' ] : [] ),
+						...( index < siblings.length - 2 ? [ 'bottom' ] : [] ),
+					],
+				],
+			];
 
-	function restripeRows() {
-		const rows = document.querySelectorAll( 'tr.iedit' );
-		let count = rows.length;
-		while ( count-- ) {
-			if ( count % 2 === 0 ) {
-				jQuery( rows[ count ] ).addClass( 'alternate' );
-			} else {
-				jQuery( rows[ count ] ).removeClass( 'alternate' );
+			for ( const [ pos, actions ] of groups ) {
+				if ( ! actions.length ) {
+					continue;
+				}
+				const group = document.createElement( 'span' );
+				group.className = `pwmisc-po-controls pwmisc-po-controls--${ pos }`;
+				for ( const action of actions ) {
+					const [ template, paths ] = ACTIONS[ action ];
+					const label = template.replace( '%s', () => title );
+					const btn = document.createElement( 'button' );
+					btn.type = 'button';
+					btn.className = 'pwmisc-po-button button button-small';
+					btn.dataset.pwmiscPoAction = action;
+					btn.setAttribute( 'aria-label', label );
+					btn.title = label;
+					btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ paths }</svg>`;
+					group.appendChild( btn );
+				}
+				cell.appendChild( group );
 			}
 		}
-	}
+	};
 
-	function setBusy( row ) {
-		busy = true;
-		tbody.sortable( 'disable' ).addClass( 'pwmisc-po-updating' );
-		if ( row ) {
-			row.classList.add( 'pwmisc-po-updating-row' );
-			const checkColumn = row.querySelector( '.check-column' );
-			if ( checkColumn ) {
-				checkColumn.classList.add( 'spinner', 'is-active' );
-			}
+	const restripeRows = () =>
+		tbody
+			.querySelectorAll( ':scope > tr.iedit' )
+			.forEach( ( row, index ) =>
+				row.classList.toggle( 'alternate', index % 2 === 0 )
+			);
+
+	const setBusyState = ( activeRow ) => {
+		busy = Boolean( activeRow );
+		tbody.classList.toggle( 'pwmisc-po-updating', busy );
+		if ( activeRow ) {
+			activeRow.classList.add( 'pwmisc-po-updating-row' );
+			activeRow
+				.querySelector( '.check-column' )
+				?.classList.add( 'spinner', 'is-active' );
+			table
+				.querySelectorAll( '.pwmisc-po-button' )
+				.forEach( ( btn ) => ( btn.disabled = true ) );
+		} else {
+			table
+				.querySelectorAll( '.pwmisc-po-updating-row' )
+				.forEach( ( row ) => {
+					row.classList.remove( 'pwmisc-po-updating-row' );
+					row.querySelector( '.check-column' )?.classList.remove(
+						'spinner',
+						'is-active'
+					);
+				} );
 		}
-		table
-			.querySelectorAll( '.pwmisc-po-button' )
-			.forEach( function ( button ) {
-				button.disabled = true;
-			} );
-	}
+	};
 
-	function clearBusy() {
-		busy = false;
-		table
-			.querySelectorAll( '.pwmisc-po-updating-row' )
-			.forEach( function ( row ) {
-				row.classList.remove( 'pwmisc-po-updating-row' );
-				const checkColumn = row.querySelector( '.check-column' );
-				if ( checkColumn ) {
-					checkColumn.classList.remove( 'spinner', 'is-active' );
-				}
-			} );
-		tbody.removeClass( 'pwmisc-po-updating' ).sortable( 'enable' );
-	}
-
-	function showErrorNotice() {
-		const oldNotice = document.querySelector( '.pwmisc-po-error' );
-		if ( oldNotice ) {
-			oldNotice.remove();
-		}
+	const showErrorNotice = () => {
+		document.querySelector( '.pwmisc-po-error' )?.remove();
 		const notice = document.createElement( 'div' );
 		notice.className = 'notice notice-error is-dismissible pwmisc-po-error';
 		notice.setAttribute( 'role', 'alert' );
@@ -245,158 +217,136 @@
 			strings.dismiss;
 		notice
 			.querySelector( '.notice-dismiss' )
-			.addEventListener( 'click', function () {
-				notice.remove();
-			} );
-		const heading = document.querySelector(
-			'.wrap h1, .wrap .wp-heading-inline'
-		);
-		if ( heading && heading.parentNode ) {
-			heading.parentNode.insertBefore( notice, heading.nextSibling );
-		} else {
-			table.parentNode.insertBefore( notice, table );
-		}
-	}
+			.addEventListener( 'click', () => notice.remove() );
 
-	function applyPositions( newPos ) {
-		for ( const postId in newPos ) {
-			if ( ! Object.prototype.hasOwnProperty.call( newPos, postId ) ) {
-				continue;
-			}
-			const inlineEl = document.getElementById( 'inline_' + postId );
+		const anchor =
+			document.querySelector( '.wrap h1, .wrap .wp-heading-inline' ) ||
+			table;
+		anchor.parentNode.insertBefore(
+			notice,
+			anchor === table ? table : anchor.nextSibling
+		);
+	};
+
+	const applyPositions = ( newPos ) => {
+		for ( const [ postId, value ] of Object.entries( newPos ) ) {
+			const inlineEl = document.getElementById( `inline_${ postId }` );
 			if ( ! inlineEl ) {
 				continue;
 			}
-			const value = newPos[ postId ];
-			const menuOrderEl = inlineEl.querySelector( '.menu_order' );
-			if ( value && 'object' === typeof value ) {
-				if ( menuOrderEl && void 0 !== value.menu_order ) {
-					menuOrderEl.textContent = value.menu_order;
+			const orderEl = inlineEl.querySelector( '.menu_order' );
+			if ( value && typeof value === 'object' ) {
+				if ( orderEl && value.menu_order !== undefined ) {
+					orderEl.textContent = value.menu_order;
 				}
 				const parentEl = inlineEl.querySelector( '.post_parent' );
-				if ( parentEl && void 0 !== value.post_parent ) {
+				if ( parentEl && value.post_parent !== undefined ) {
 					parentEl.textContent = value.post_parent;
 				}
 				const titleEl = inlineEl.querySelector( '.post_title' );
 				const rowTitle =
 					inlineEl.parentNode.querySelector( '.row-title' );
-				if ( titleEl && rowTitle && void 0 !== value.depth ) {
-					let title = titleEl.innerHTML;
-					for ( let depth = 0; depth < value.depth; depth++ ) {
-						title = '&mdash; ' + title;
-					}
-					rowTitle.textContent = decodeEntities( title );
+				if ( titleEl && rowTitle && value.depth !== undefined ) {
+					rowTitle.textContent = `${ '— '.repeat( value.depth ) }${
+						titleEl.textContent
+					}`;
 				}
-			} else if ( menuOrderEl ) {
-				menuOrderEl.textContent = value;
+			} else if ( orderEl ) {
+				orderEl.textContent = value;
 			}
 		}
-	}
+	};
 
-	function restoreFocus( operation ) {
-		if ( ! operation ) {
+	const restoreFocus = ( op ) => {
+		if ( ! op?.focusAction ) {
 			return;
 		}
-		const row = document.getElementById( 'post-' + operation.postId );
-		if ( ! row ) {
-			return;
-		}
-		const target =
-			row.querySelector(
-				'[data-pwmisc-po-action="' + operation.focusAction + '"]'
+		const row = document.getElementById( `post-${ op.postId }` );
+		(
+			row?.querySelector(
+				`[data-pwmisc-po-action="${ op.focusAction }"]`
 			) ||
-			row.querySelector( '.pwmisc-po-button' ) ||
-			row.querySelector( '.row-title' );
-		if ( target ) {
-			target.focus();
-		}
-	}
+			row?.querySelector( '.pwmisc-po-button' ) ||
+			row?.querySelector( '.row-title' )
+		)?.focus();
+	};
 
-	function finishSuccess( operation ) {
-		clearBusy();
-		restripeRows();
-		renderControls();
-		if ( operation ) {
-			const hierarchy = buildHierarchy();
-			const rows = getSubtreeRows(
-				hierarchy.byId[ operation.postId ],
-				hierarchy
+	const handleFailure = ( op ) => {
+		if ( op && ! op.serverAccepted ) {
+			op.rows.forEach( ( r ) =>
+				tbody.insertBefore( r, op.originalNext )
 			);
-			rows.forEach( function ( row ) {
-				row.classList.add( 'pwmisc-po-moved' );
-				window.setTimeout( function () {
-					row.classList.remove( 'pwmisc-po-moved' );
-				}, 1200 );
-			} );
-		}
-		restoreFocus( operation );
-	}
-
-	function handleFailure( operation ) {
-		if ( operation && ! operation.serverAccepted ) {
-			operation.rows.forEach( function ( row ) {
-				operation.parent.insertBefore( row, operation.originalNext );
-			} );
 			restripeRows();
-			clearBusy();
+			setBusyState( null );
 			renderControls();
-			restoreFocus( operation );
+			restoreFocus( op );
 			showErrorNotice();
 			return;
 		}
 		reloadPage();
-	}
+	};
 
-	function sendRequest( payload, operation ) {
-		const request = jQuery.post(
-			window.ajaxurl,
-			payload,
-			function ( response ) {
-				if ( 'children' === response ) {
-					reloadPage();
-					return;
-				}
-				let data;
-				try {
-					data = JSON.parse( response );
-				} catch {
-					handleFailure( operation );
-					return;
-				}
-				if ( ! data || ! data.new_pos ) {
-					handleFailure( operation );
-					return;
-				}
-				if ( operation ) {
-					operation.serverAccepted = true;
-				}
-				applyPositions( data.new_pos );
-				if ( data.next ) {
-					sendRequest(
-						{
-							action: 'pwmisc_page_ordering',
-							id: data.next.id,
-							previd: data.next.previd,
-							nextid: data.next.nextid,
-							start: data.next.start,
-							_wpnonce: window.pwmisc_page_ordering_data._wpnonce,
-							excluded: JSON.stringify( data.next.excluded ),
-						},
-						operation
-					);
-				} else {
-					finishSuccess( operation );
-				}
-			}
-		);
-		if ( request && 'function' === typeof request.fail ) {
-			request.fail( function () {
-				handleFailure( operation );
-			} );
+	const sendRequest = async ( payload, op ) => {
+		const body = new URLSearchParams();
+		for ( const [ key, value ] of Object.entries( payload ) ) {
+			body.set(
+				key,
+				value === false || value === null || value === undefined
+					? ''
+					: String( value )
+			);
 		}
-	}
+		try {
+			const response = await window.fetch( window.ajaxurl, {
+				method: 'POST',
+				credentials: 'same-origin',
+				body,
+			} );
+			if ( ! response.ok ) {
+				return handleFailure( op );
+			}
+			const text = await response.text();
+			if ( text === 'children' ) {
+				return reloadPage();
+			}
+			const data = JSON.parse( text );
+			if ( ! data?.new_pos ) {
+				return handleFailure( op );
+			}
+			if ( op ) {
+				op.serverAccepted = true;
+			}
+			applyPositions( data.new_pos );
+			if ( data.next ) {
+				return sendRequest(
+					{
+						action: 'pwmisc_page_ordering',
+						...data.next,
+						_wpnonce: config._wpnonce,
+						excluded: JSON.stringify( data.next.excluded ),
+					},
+					op
+				);
+			}
+			setBusyState( null );
+			restripeRows();
+			renderControls();
+			if ( op?.highlight ) {
+				op.rows.forEach( ( r ) => {
+					r.classList.add( 'pwmisc-po-moved' );
+					window.setTimeout(
+						() => r.classList.remove( 'pwmisc-po-moved' ),
+						1200
+					);
+				} );
+			}
+			restoreFocus( op );
+		} catch {
+			handleFailure( op );
+		}
+	};
 
-	function moveByButton( button ) {
+	const moveByButton = ( button ) => {
 		if ( busy ) {
 			return;
 		}
@@ -416,8 +366,8 @@
 			bottom: siblings.length - 1,
 		}[ action ];
 		if (
-			void 0 === targetIndex ||
-			0 > targetIndex ||
+			targetIndex === undefined ||
+			targetIndex < 0 ||
 			targetIndex >= siblings.length ||
 			targetIndex === index
 		) {
@@ -425,125 +375,228 @@
 		}
 
 		const rows = getSubtreeRows( entry, hierarchy );
-		const originalNext = rows[ rows.length - 1 ].nextSibling;
+		const originalNext = rows.at( -1 ).nextSibling;
 		const target = siblings[ targetIndex ];
-		let reference;
-		if ( targetIndex < index ) {
-			reference = target.row;
-		} else {
-			const targetRows = getSubtreeRows( target, hierarchy );
-			reference = targetRows[ targetRows.length - 1 ].nextSibling;
-		}
-		rows.forEach( function ( movedRow ) {
-			tbody[ 0 ].insertBefore( movedRow, reference );
-		} );
+		const reference =
+			targetIndex < index
+				? target.row
+				: getSubtreeRows( target, hierarchy ).at( -1 ).nextSibling;
+
+		rows.forEach( ( moved ) => tbody.insertBefore( moved, reference ) );
 		restripeRows();
 
-		const movedHierarchy = buildHierarchy();
-		const movedEntry = movedHierarchy.byId[ entry.id ];
-		const movedSiblings = movedHierarchy.siblings[ movedEntry.parentId ];
-		const movedIndex = movedSiblings.indexOf( movedEntry );
-		const previous =
-			0 < movedIndex
-				? movedSiblings[ movedIndex - 1 ].id
-				: movedEntry.parentId || false;
-		const next =
-			movedIndex < movedSiblings.length - 1
-				? movedSiblings[ movedIndex + 1 ].id
-				: false;
-		const operation = {
-			postId: entry.id,
-			focusAction: action,
-			rows,
-			parent: tbody[ 0 ],
-			originalNext,
-			serverAccepted: false,
-		};
-		setBusy( row );
+		// Compute neighbors directly from the updated sibling order without re-walking the DOM.
+		const nextSiblings = siblings.filter( ( item ) => item !== entry );
+		nextSiblings.splice( targetIndex, 0, entry );
+		setBusyState( row );
 		sendRequest(
 			{
 				action: 'pwmisc_page_ordering',
-				id: String( entry.id ),
-				previd: previous ? String( previous ) : false,
-				nextid: next ? String( next ) : false,
-				_wpnonce: window.pwmisc_page_ordering_data._wpnonce,
+				id: entry.id,
+				previd:
+					targetIndex > 0
+						? nextSiblings[ targetIndex - 1 ].id
+						: entry.parentId || '',
+				nextid:
+					targetIndex < nextSiblings.length - 1
+						? nextSiblings[ targetIndex + 1 ].id
+						: '',
+				_wpnonce: config._wpnonce,
 			},
-			operation
+			{
+				postId: entry.id,
+				focusAction: action,
+				highlight: true,
+				rows,
+				originalNext,
+				serverAccepted: false,
+			}
 		);
-	}
+	};
 
-	tbody[ 0 ].addEventListener( 'click', function ( event ) {
-		const button = event.target.closest( '.pwmisc-po-button' );
-		if ( ! button ) {
+	const onPointerDown = ( downEvent ) => {
+		if (
+			busy ||
+			downEvent.button !== 0 ||
+			downEvent.target.closest( DRAG_CANCEL )
+		) {
 			return;
 		}
-		event.preventDefault();
-		event.stopPropagation();
-		moveByButton( button );
-	} );
+		const row = downEvent.target.closest( 'tr.iedit[id^="post-"]' );
+		if ( ! row || row.parentElement !== tbody ) {
+			return;
+		}
 
-	tbody.sortable( {
-		items: '> tr',
-		cursor: 'move',
-		axis: 'y',
-		containment: 'table.widefat',
-		cancel: 'input, textarea, button, select, option, .inline-edit-row',
-		distance: 2,
-		opacity: 0.8,
-		tolerance: 'pointer',
-		create() {
-			jQuery( document ).keydown( function ( event ) {
-				const key = event.key || event.keyCode;
-				if ( 'Escape' === key || 'Esc' === key || 27 === key ) {
-					tbody.sortable( 'option', 'preventUpdate', true );
-					tbody.sortable( 'cancel' );
-				}
-			} );
-		},
-		start( event, ui ) {
-			if ( window.inlineEditPost ) {
-				window.inlineEditPost.revert();
-			}
-			ui.placeholder.height( ui.item.height() );
-			ui.placeholder.empty();
-		},
-		helper( event, row ) {
-			row.children().each( function () {
-				const cell = jQuery( this );
-				cell.width( cell.width() );
-			} );
-			return row;
-		},
-		stop( event, ui ) {
-			if ( tbody.sortable( 'option', 'preventUpdate' ) ) {
-				tbody.sortable( 'option', 'preventUpdate', false );
-			}
-			ui.item.children().css( 'width', '' );
-		},
-		update( event, ui ) {
-			if ( tbody.sortable( 'option', 'preventUpdate' ) ) {
-				tbody.sortable( 'option', 'preventUpdate', false );
+		const { clientX: startX, clientY: startY } = downEvent;
+		const originalNext = row.nextSibling;
+		let dragging = false;
+		let placeholder = null;
+		let offsetY = 0;
+		let targets = [];
+		let lastTarget;
+
+		const cleanupDrag = ( cancelled ) => {
+			document.removeEventListener( 'pointermove', onPointerMove );
+			document.removeEventListener( 'pointerup', onPointerUp );
+			document.removeEventListener( 'pointercancel', onCancel );
+			document.removeEventListener( 'keydown', onKeyDown );
+			if ( ! dragging ) {
 				return;
 			}
-			const row = ui.item[ 0 ];
-			setBusy( row );
-			const previous = ui.item.prev();
-			const next = ui.item.next();
+			row.classList.remove( 'pwmisc-po-dragging' );
+			row.style.cssText = '';
+			Array.from( row.children ).forEach(
+				( td ) => ( td.style.width = '' )
+			);
+			if ( cancelled ) {
+				tbody.insertBefore( row, originalNext );
+			} else if ( placeholder?.parentNode === tbody ) {
+				tbody.insertBefore( row, placeholder );
+			}
+			placeholder?.remove();
+			document.body.classList.remove( 'pwmisc-po-is-dragging' );
+		};
+
+		const startDrag = () => {
+			dragging = true;
+			suppressClick = true;
+			window.inlineEditPost?.revert();
+
+			// Cache slot bottom boundaries once to avoid layout thrashing on pointermove.
+			const allRows = Array.from(
+				tbody.querySelectorAll( ROW_SELECTOR )
+			);
+			const scrollY = window.scrollY || 0;
+			targets = allRows
+				.filter( ( candidate ) => candidate !== row )
+				.map( ( candidate, index ) => ( {
+					row: candidate,
+					bottom:
+						allRows[ index ].getBoundingClientRect().bottom +
+						scrollY,
+				} ) );
+
+			const rect = row.getBoundingClientRect();
+			offsetY = startY - rect.top;
+
+			placeholder = document.createElement( 'tr' );
+			placeholder.className = 'pwmisc-po-placeholder';
+			placeholder.innerHTML = `<td colspan="${
+				row.children.length || 1
+			}" style="height:${ rect.height }px"></td>`;
+
+			Array.from( row.children ).forEach(
+				( td ) =>
+					( td.style.width = `${
+						td.getBoundingClientRect().width
+					}px` )
+			);
+
+			tbody.insertBefore( placeholder, row );
+			row.classList.add( 'pwmisc-po-dragging' );
+			Object.assign( row.style, {
+				position: 'fixed',
+				left: `${ rect.left }px`,
+				top: `${ rect.top }px`,
+				width: `${ rect.width }px`,
+				zIndex: '1000',
+				pointerEvents: 'none',
+			} );
+			document.body.classList.add( 'pwmisc-po-is-dragging' );
+		};
+
+		const onPointerMove = ( moveEvent ) => {
+			if ( ! dragging ) {
+				if (
+					Math.hypot(
+						moveEvent.clientX - startX,
+						moveEvent.clientY - startY
+					) < 2
+				) {
+					return;
+				}
+				startDrag();
+			}
+			moveEvent.preventDefault();
+			row.style.top = `${ moveEvent.clientY - offsetY }px`;
+			const pointerY = moveEvent.clientY + ( window.scrollY || 0 );
+			const nextTarget =
+				targets.find( ( t ) => pointerY < t.bottom )?.row || null;
+			if ( nextTarget !== lastTarget ) {
+				lastTarget = nextTarget;
+				tbody.insertBefore( placeholder, nextTarget );
+			}
+		};
+
+		const clearSuppressClick = () =>
+			window.setTimeout( () => ( suppressClick = false ), 0 );
+
+		const onCancel = () => {
+			cleanupDrag( true );
+			clearSuppressClick();
+		};
+
+		const onKeyDown = ( keyEvent ) => {
+			if ( keyEvent.key === 'Escape' ) {
+				onCancel();
+			}
+		};
+
+		const onPointerUp = () => {
+			const wasDragging = dragging;
+			cleanupDrag( false );
+			clearSuppressClick();
+			if ( ! wasDragging || row.nextSibling === originalNext ) {
+				return;
+			}
+			const postId = getPostId( row );
+			setBusyState( row );
+			restripeRows();
 			sendRequest(
 				{
 					action: 'pwmisc_page_ordering',
-					id: row.id.substr( 5 ),
-					previd: previous.length
-						? previous.attr( 'id' ).substr( 5 )
-						: false,
-					nextid: next.length ? next.attr( 'id' ).substr( 5 ) : false,
-					_wpnonce: window.pwmisc_page_ordering_data._wpnonce,
+					id: postId,
+					previd: getPostId( row.previousElementSibling ) || '',
+					nextid: getPostId( row.nextElementSibling ) || '',
+					_wpnonce: config._wpnonce,
 				},
-				null
+				{
+					postId,
+					focusAction: null,
+					highlight: false,
+					rows: [ row ],
+					originalNext,
+					serverAccepted: false,
+				}
 			);
-			restripeRows();
+		};
+
+		document.addEventListener( 'pointermove', onPointerMove );
+		document.addEventListener( 'pointerup', onPointerUp );
+		document.addEventListener( 'pointercancel', onCancel );
+		document.addEventListener( 'keydown', onKeyDown );
+	};
+
+	tbody.addEventListener( 'pointerdown', onPointerDown );
+	tbody.addEventListener(
+		'click',
+		( event ) => {
+			if ( suppressClick ) {
+				event.preventDefault();
+				event.stopPropagation();
+				suppressClick = false;
+				return;
+			}
+			const button = event.target.closest( '.pwmisc-po-button' );
+			if ( ! button ) {
+				return;
+			}
+			event.preventDefault();
+			event.stopPropagation();
+			moveByButton( button );
 		},
-	} );
+		true
+	);
 
 	renderControls();
 } )();

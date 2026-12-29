@@ -60,31 +60,32 @@ class Block_Registrar {
 			return;
 		}
 
-		$active = array_fill_keys( $this->feature_manager->get_active_slugs(), true );
+		$active         = array_fill_keys( $this->feature_manager->get_active_slugs(), true );
+		$block_registry = \WP_Block_Type_Registry::get_instance();
+
 		foreach ( $registry['collections'] as $collection ) {
 			foreach ( $collection['blocks'] as $block ) {
 				if ( ! isset( $active[ $block['feature'] ] ) || ! in_array( 'shared', $block['owners'], true ) ) {
 					continue;
 				}
 
-				$name = $block['name'];
+				$block_type = $block_registry->is_registered( $block['name'] )
+				? $block_registry->get_registered( $block['name'] )
+				: register_block_type( PWMISC_PATH . trailingslashit( $collection['path'] ) . $block['directory'] );
 
-				if (
-					\WP_Block_Type_Registry::get_instance()->is_registered( $name )
-				) {
-					$registered = \WP_Block_Type_Registry::get_instance()->get_registered( $name );
-					$this->apply_editor_script_strategy( $registered );
-					continue;
+				if ( $block_type instanceof \WP_Block_Type ) {
+					foreach ( $block_type->editor_script_handles as $handle ) {
+						wp_script_add_data( $handle, 'strategy', 'defer' );
+					}
 				}
-
-				$block_type = register_block_type( PWMISC_PATH . trailingslashit( $collection['path'] ) . $block['directory'] );
-				$this->apply_editor_script_strategy( $block_type );
 			}
 		}
 	}
 
 	/**
 	 * Register collection manifests before feature-owned init callbacks run.
+	 *
+	 * @return void
 	 */
 	private function register_metadata_collections(): void {
 		if ( $this->collections_registered ) {
@@ -149,9 +150,16 @@ class Block_Registrar {
 	 * Validate fields used for feature gating and registration.
 	 *
 	 * @param mixed $collection Collection descriptor.
+	 * @return bool
 	 */
 	private function is_valid_collection( mixed $collection ): bool {
-		if ( ! is_array( $collection ) || ! is_string( $collection['path'] ?? null ) || ! is_string( $collection['manifest'] ?? null ) || ! is_file( PWMISC_PATH . $collection['manifest'] ) || ! is_array( $collection['blocks'] ?? null ) ) {
+		if (
+			! is_array( $collection )
+			|| ! is_string( $collection['path'] ?? null )
+			|| ! is_string( $collection['manifest'] ?? null )
+			|| ! is_file( PWMISC_PATH . $collection['manifest'] )
+			|| ! is_array( $collection['blocks'] ?? null )
+		) {
 			return false;
 		}
 
@@ -168,21 +176,5 @@ class Block_Registrar {
 		}
 
 		return true;
-	}
-
-	/**
-	 * Mark block-metadata editor bundles as dependency-aware deferred scripts.
-	 *
-	 * @param \WP_Block_Type|false|null $block_type Registered block type.
-	 * @return void
-	 */
-	private function apply_editor_script_strategy( \WP_Block_Type|false|null $block_type ): void {
-		if ( ! $block_type instanceof \WP_Block_Type ) {
-			return;
-		}
-
-		foreach ( $block_type->editor_script_handles as $handle ) {
-			wp_script_add_data( $handle, 'strategy', 'defer' );
-		}
 	}
 }

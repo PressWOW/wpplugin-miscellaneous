@@ -16,6 +16,10 @@ describe( 'admin overflow menu script', () => {
 			activeId: 'menu-posts',
 			moreLabel: 'More',
 			collapseLabel: 'Collapse',
+			icons: {
+				down: '<svg data-icon="down"></svg>',
+				up: '<svg data-icon="up"></svg>',
+			},
 		};
 	} );
 
@@ -24,7 +28,7 @@ describe( 'admin overflow menu script', () => {
 		document.body.innerHTML = '';
 	} );
 
-	it( 'moves overflow items before collapse and toggles the initial hiding style', () => {
+	it( 'moves overflow items before collapse, toggles FOUC style, and swaps inline SVG icons', () => {
 		loadPluginScript(
 			'features/admin-overflow-menu/assets/js/admin-overflow-menu.js'
 		);
@@ -48,8 +52,8 @@ describe( 'admin overflow menu script', () => {
 			'pwmisc-overflow-toggle',
 			'collapse-menu',
 		] );
-		expect( toggle.textContent ).toContain( 'More' );
 		expect( toggleLink.getAttribute( 'aria-expanded' ) ).toBe( 'false' );
+		expect( icon.innerHTML ).toContain( 'data-icon="down"' );
 
 		toggleLink.dispatchEvent(
 			new window.MouseEvent( 'click', {
@@ -59,8 +63,7 @@ describe( 'admin overflow menu script', () => {
 		);
 
 		expect( initialStyle.disabled ).toBe( true );
-		expect( toggle.textContent ).toContain( 'Collapse' );
-		expect( icon.className ).toContain( 'dashicons-arrow-up-alt2' );
+		expect( icon.innerHTML ).toContain( 'data-icon="up"' );
 		expect( toggleLink.getAttribute( 'aria-expanded' ) ).toBe( 'true' );
 
 		toggleLink.dispatchEvent(
@@ -71,37 +74,8 @@ describe( 'admin overflow menu script', () => {
 		);
 
 		expect( initialStyle.disabled ).toBe( false );
-		expect( toggle.textContent ).toContain( 'More' );
-		expect( icon.className ).toContain( 'dashicons-arrow-down-alt2' );
-		expect( toggleLink.getAttribute( 'aria-expanded' ) ).toBe( 'false' );
-	} );
-
-	it( 'uses WP 7.2 inline SVG icons when provided in config.icons', () => {
-		window.pwmiscAdminOverflowMenu.icons = {
-			down: '<svg data-icon="down"></svg>',
-			up: '<svg data-icon="up"></svg>',
-		};
-
-		loadPluginScript(
-			'features/admin-overflow-menu/assets/js/admin-overflow-menu.js'
-		);
-
-		const toggle = document.getElementById( 'pwmisc-overflow-toggle' );
-		const toggleLink = toggle.querySelector( 'a' );
-		const icon = toggle.querySelector( '.wp-menu-image' );
-
-		expect( icon.className ).toContain( 'svg-icon' );
 		expect( icon.innerHTML ).toContain( 'data-icon="down"' );
-
-		toggleLink.dispatchEvent(
-			new window.MouseEvent( 'click', {
-				bubbles: true,
-				cancelable: true,
-			} )
-		);
-
-		expect( icon.className ).toContain( 'svg-icon' );
-		expect( icon.innerHTML ).toContain( 'data-icon="up"' );
+		expect( toggleLink.getAttribute( 'aria-expanded' ) ).toBe( 'false' );
 	} );
 
 	it( 'does nothing when there are no overflow items', () => {

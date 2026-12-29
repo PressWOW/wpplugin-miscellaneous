@@ -4,10 +4,12 @@
  * @package
  */
 
-const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 const {
 	activateMiscellaneous,
+	expect,
 	resetMiscellaneousState,
+	savePost,
+	test,
 } = require( '../helpers' );
 
 async function openBlockSettingsSidebar( page, editor ) {
@@ -17,57 +19,20 @@ async function openBlockSettingsSidebar( page, editor ) {
 		name: 'Editor settings',
 	} );
 	const blockTab = settingsRegion.getByRole( 'tab', { name: 'Block' } );
-
 	if ( await blockTab.isVisible().catch( () => false ) ) {
 		await blockTab.click();
-	}
-}
-
-async function openAdvancedPanel( page ) {
-	const advancedPanel = page.getByRole( 'button', { name: 'Advanced' } );
-
-	if (
-		await advancedPanel
-			.getAttribute( 'aria-expanded' )
-			.then( ( value ) => value === 'false' )
-			.catch( () => false )
-	) {
-		await advancedPanel.click();
 	}
 }
 
 test.describe( 'TOC Exclude', () => {
 	test.beforeEach( async ( { requestUtils } ) => {
 		await activateMiscellaneous( requestUtils );
-		resetMiscellaneousState();
-		await requestUtils.deleteAllPosts();
-	} );
-
-	test( 'renders TOC output without headings marked as excluded', async ( {
-		page,
-		requestUtils,
-	} ) => {
-		const post = await requestUtils.createPost( {
-			title: 'PressWOW TOC Browser Flow',
-			status: 'publish',
-			content:
-				'<!-- wp:heading {"level":2} --><h2 class="wp-block-heading" id="included-heading">Included Heading</h2><!-- /wp:heading -->' +
-				'<!-- wp:heading {"level":2,"excludeFromToc":true} --><h2 class="wp-block-heading" id="excluded-heading" data-toc-exclude="true">Excluded Heading</h2><!-- /wp:heading -->' +
-				'<!-- wp:table-of-contents /-->',
+		await resetMiscellaneousState( requestUtils, {
+			delete_post_types: [ 'post' ],
 		} );
-
-		await page.goto( post.link );
-
-		const toc = page.locator( 'nav.wp-block-table-of-contents' );
-		await expect( toc ).toContainText( 'Included Heading' );
-		await expect( toc ).not.toContainText( 'Excluded Heading' );
-		await expect( page.locator( '#excluded-heading' ) ).toHaveAttribute(
-			'data-toc-exclude',
-			'true'
-		);
 	} );
 
-	test( 'shows the heading sidebar control and persists excluded headings from the editor', async ( {
+	test( 'persists heading exclusion from the editor sidebar and omits excluded headings from rendered TOC', async ( {
 		page,
 		admin,
 		editor,
@@ -79,36 +44,24 @@ test.describe( 'TOC Exclude', () => {
 
 		await editor.insertBlock( {
 			name: 'core/heading',
-			attributes: {
-				content: 'Included From Editor',
-				level: 2,
-			},
+			attributes: { content: 'Included From Editor', level: 2 },
 		} );
 		await editor.insertBlock( {
 			name: 'core/heading',
-			attributes: {
-				content: 'Excluded From Editor',
-				level: 2,
-			},
+			attributes: { content: 'Excluded From Editor', level: 2 },
 		} );
 
 		await openBlockSettingsSidebar( page, editor );
-
 		const toggle = page.getByLabel( 'Exclude from Table of Contents' );
 		await expect( toggle ).toBeVisible();
 		await toggle.check();
 
-		await editor.insertBlock( {
-			name: 'core/table-of-contents',
-		} );
+		await editor.insertBlock( { name: 'core/table-of-contents' } );
 
 		const postId = await page.evaluate( () =>
 			window.wp.data.select( 'core/editor' ).getCurrentPostId()
 		);
-
-		await page.evaluate( async () => {
-			await window.wp.data.dispatch( 'core/editor' ).savePost();
-		} );
+		await savePost( page );
 
 		const editedContent = await page.evaluate( () =>
 			window.wp.data.select( 'core/editor' ).getEditedPostContent()
@@ -122,7 +75,6 @@ test.describe( 'TOC Exclude', () => {
 		} );
 
 		await page.goto( published.link );
-
 		const toc = page.locator( 'nav.wp-block-table-of-contents' );
 		await expect( toc ).toContainText( 'Included From Editor' );
 		await expect( toc ).not.toContainText( 'Excluded From Editor' );
@@ -131,7 +83,7 @@ test.describe( 'TOC Exclude', () => {
 		).toHaveAttribute( 'data-toc-exclude', 'true' );
 	} );
 
-	test( 'generates frontend anchors without filling the Gutenberg anchor field', async ( {
+	test( 'generates unique frontend anchors without filling the Gutenberg HTML anchor field', async ( {
 		page,
 		admin,
 		editor,
@@ -152,7 +104,15 @@ test.describe( 'TOC Exclude', () => {
 			.first()
 			.click();
 		await openBlockSettingsSidebar( page, editor );
-		await openAdvancedPanel( page );
+
+		const advancedPanel = page.getByRole( 'button', { name: 'Advanced' } );
+		if (
+			( await advancedPanel
+				.getAttribute( 'aria-expanded' )
+				.catch( () => '' ) ) === 'false'
+		) {
+			await advancedPanel.click();
+		}
 		await expect( page.getByLabel( 'HTML anchor' ) ).toHaveValue( '' );
 
 		await page.goto( post.link );

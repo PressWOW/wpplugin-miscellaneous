@@ -13,36 +13,12 @@ function pwmlang_get_current_language(): string {
 		: '';
 }
 
-function pwmlang_get_language( string $code ): ?array {
-	$languages = is_array( $GLOBALS['pwmisc_test_pwmlang_languages'] ?? null )
-		? $GLOBALS['pwmisc_test_pwmlang_languages']
-		: array();
-
-	return isset( $languages[ $code ] ) && is_array( $languages[ $code ] ) ? $languages[ $code ] : null;
-}
-
-function pwmlang_get_language_home_url( string $code ): string {
-	$urls = is_array( $GLOBALS['pwmisc_test_pwmlang_home_urls'] ?? null )
-		? $GLOBALS['pwmisc_test_pwmlang_home_urls']
-		: array();
-
-	return is_string( $urls[ $code ] ?? null ) ? $urls[ $code ] : '';
-}
-
 function pwmlang_get_post_language( int $post_id ): string {
 	$languages = is_array( $GLOBALS['pwmisc_test_pwmlang_post_languages'] ?? null )
 		? $GLOBALS['pwmisc_test_pwmlang_post_languages']
 		: array();
 
 	return is_string( $languages[ $post_id ] ?? null ) ? $languages[ $post_id ] : '';
-}
-
-function pwmlang_get_post_type_mode( string $post_type ): string {
-	$modes = is_array( $GLOBALS['pwmisc_test_pwmlang_post_type_modes'] ?? null )
-		? $GLOBALS['pwmisc_test_pwmlang_post_type_modes']
-		: array();
-
-	return is_string( $modes[ $post_type ] ?? null ) ? $modes[ $post_type ] : 'off';
 }
 
 function pwmlang_set_post_language( int $post_id, string $language ): bool|WP_Error {
@@ -61,22 +37,6 @@ function pwmlang_get_post_translation( int $post_id, string $language ): int {
 		: array();
 
 	return (int) ( $translations[ $post_id ][ $language ] ?? 0 );
-}
-
-function pwmlang_get_exact_post_url( int $post_id ): string {
-	$urls = is_array( $GLOBALS['pwmisc_test_pwmlang_exact_post_urls'] ?? null )
-		? $GLOBALS['pwmisc_test_pwmlang_exact_post_urls']
-		: array();
-	$url  = $urls[ $post_id ] ?? '';
-
-	if ( is_array( $url ) ) {
-		$language = is_string( $GLOBALS['pwmisc_test_pwmlang_context_language'] ?? null )
-			? $GLOBALS['pwmisc_test_pwmlang_context_language']
-			: '';
-		$url      = $url[ $language ] ?? '';
-	}
-
-	return is_string( $url ) ? $url : '';
 }
 
 function pwmlang_with_language( string $language, callable $callback ): mixed {

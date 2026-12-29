@@ -4,26 +4,41 @@
  * @package
  */
 
-const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 const {
 	activateMiscellaneous,
+	expect,
 	resetMiscellaneousState,
-	setLatestYoutubeTransient,
+	test,
+	youtubeTransientKey,
 } = require( '../helpers' );
 
 test.describe( 'Latest YouTube Video', () => {
 	test.beforeEach( async ( { requestUtils } ) => {
 		await activateMiscellaneous( requestUtils );
-		resetMiscellaneousState();
-		await requestUtils.deleteAllPosts();
+		await resetMiscellaneousState( requestUtils, {
+			delete_post_types: [ 'post' ],
+		} );
 	} );
 
-	test( 'renders frontend output from the cached video id', async ( {
+	test( 'inserts the block in the editor and renders frontend output from the cached video id', async ( {
 		page,
+		admin,
+		editor,
 		requestUtils,
 	} ) => {
 		const channelId = 'UCpwmiscE2EChannel';
-		setLatestYoutubeTransient( channelId, 'dQw4w9WgXcQ' );
+		await resetMiscellaneousState( requestUtils, {
+			transients: {
+				[ youtubeTransientKey( channelId ) ]: {
+					value: 'dQw4w9WgXcQ',
+					ttl: 900,
+				},
+			},
+		} );
+
+		await admin.createNewPost( { title: 'PressWOW YouTube Editor Check' } );
+		await editor.insertBlock( { name: 'pwmisc/latest-youtube-video' } );
+		await expect( editor.canvas.getByLabel( 'Channel ID' ) ).toBeVisible();
 
 		const post = await requestUtils.createPost( {
 			title: 'PressWOW YouTube Cached Frontend',

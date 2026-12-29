@@ -1,42 +1,37 @@
-# Testing: PressWOW Miscellaneous
+# Testing PressWOW Miscellaneous
 
-PressWOW Miscellaneous implements the shared PressWOW testing contract (`composer qa`, `composer test:unit`, `composer test:integration`, `composer test:multilingual`, `composer test`, `composer release:gate`, `composer ci:local`, `composer coverage:php`, plus npm `build`, `lint`, `test`, `test:js`, `test:php`, `test:e2e`, `test:e2e:headed`, `audit:prod`, `audit:dev`, `release:gate`).
+Use WordPress 7.2, PHP 8.5, Node.js 26 and pnpm 12.30.1. Install the locked dependencies with `composer install` and `pnpm install --frozen-lockfile`. Run `./bin/check --full --no-cache` for a complete verification without reusing suite results. The runner takes the shared Docker lock for WordPress and browser tests.
+
+## Focused checks
 
 ```bash
 composer qa
 composer test:unit
+pnpm run test:js
+pnpm run build
 ~/projects/presswow/plugins/scripts/with-wp-env-lock composer test:integration
 ~/projects/presswow/plugins/scripts/with-wp-env-lock composer test:multilingual
-~/projects/presswow/plugins/scripts/with-wp-env-lock npm run test:e2e
+~/projects/presswow/plugins/scripts/with-wp-env-lock pnpm run test:e2e
 ```
 
-## Suites and Coverage
+- **Tier 1** runs offline. PHP unit tests in `qa/phpunittests/Unit/` cover bootstrap and manifest contracts. `composer registry:check` verifies 16 features and three block manifests, including shared registration for Latest YouTube Video. Jest tests in `tests/js/` cover settings controls, admin menus, page ordering, depublication dates, popup behavior, reusable block state and Tab Away.
+- **Tier 2** runs the WordPress integration suite in `tests/phpunit/`. The PHP runner selects the integration suite from `phpunit.xml.dist` so the unit suite runs only once. Verify settings persistence and permissions, AJAX and REST access, abilities, cron cleanup, Multisite uninstall, language-aware rendering, SMTP delivery and SVG sanitization. The provider matrix also runs in this tier.
+- **Tier 3** exercises browser journeys in `tests/e2e/features/`. For a focused run, append a spec path after `pnpm run test:e2e` under the same workspace lock. Use `pnpm run test:e2e:headed` for an interactive run.
 
-- Pure PHP unit tests in `qa/phpunittests/Unit/` run without WordPress (`composer test:unit`), covering `Plugin_Structure_Test` (subprocess bootstrap probes for missing Composer autoloader, WordPress requirement failure, missing Console client, and `uninstall.php` constant guard), `Console_Update_Client_Test`, `Generated_Registry_Test` (`composer registry:check` across all 17 feature manifests and 3 block manifests), `Feature_Manifest_Test`, and `Translation_Url_Shortcode_Test`.
-- WordPress integration tests in `tests/phpunit/` run in `.wp-env.test.json` (combined with `qa/phpunittests` in root `phpunit.xml.dist` for `composer coverage:php`), covering feature loading, `Plugin::init()` idempotency and request-audience partitioning (`CoreServicesTest`), 4-cron deactivation and Multisite-safe `uninstall.php` cleanup (`PluginBootstrapTest`), abilities (`AbilitiesIntegrationTest`), settings migration/bounds/capability-before-nonce checks (`AdminSettingsRenderingTest`, `MultilingualSettingsRequirementTest`), REST routes, on-demand depublication cron/timezone/`edit_post` checks, SMTP atomic queue claiming and binary attachments/KSES safety, `clone-post` backslash preservation, popup object caching, SVG upload hardening, YouTube negative caching, page-ordering cache clearing, reusable blocks, and multilingual translation-URL and cloning behavior. Polylang tests use `$GLOBALS['pwmisc_test_pll_*']` doubles (`tests/bootstrap.php`); PressWOW Multi-Language unit/integration tests run in isolated processes with `tests/phpunit/fixtures/pwmlang-functions.php`.
-- Jest/jsdom tests in `tests/js/` (`npm run test`) cover settings UI, asset loading policy (`asset-loading-policy.test.js`), admin overflow, page ordering, popup state/overrides (`popup-frontend.test.js`), tab-away, and reusable-block diff/merge helpers.
-- Playwright E2E specs in `tests/e2e/features/` run sequentially against `.wp-env.test.json`; popup accessibility/anchor checks (`tests/e2e/features/popup`) require a focused run (`~/projects/presswow/plugins/scripts/with-wp-env-lock npm run test:e2e -- tests/e2e/features/popup --workers=1`).
+## Environment and isolation
 
-## Test Environment and Mocks
+Development uses `.wp-env.json` on port 8878. Tests use `.wp-env.test.json` on port 8879. Only the test environment maps `tests/e2e/mu-plugins/`. Its `pwmisc-e2e-test-helper.php` exposes `POST /pwmisc-test/v1/reset` to users with `manage_options`. Use `resetMiscellaneousState()` from `tests/e2e/features/helpers.js` to reset fixtures over REST without spawning `wp-env run cli` per test.
 
-| Environment | Config | Port |
-| --- | --- | ---: |
-| Development | `.wp-env.json` | 8878 |
-| Test | `.wp-env.test.json` | 8879 |
-
-- `.wp-env.test.json` maps the plugin to `wp-content/plugins/presswow-miscellaneous`, maps capability-gated helpers (`pwmisc-test/v1`) under `tests/e2e/mu-plugins`, and installs Polylang for ordinary E2E runs.
-- `composer test:multilingual:polylang` and `composer test:multilingual:presswow-multilanguage` isolate one real provider at a time via the workspace v2 matrix runner (`PWMLANG_PLUGIN_PATH` defaults to `../multilanguage`) and destroy containers on exit unless `KEEP_WP_ENV=1`.
-- External services are never called in tests: PHP tests intercept `pre_http_request` for YouTube and mock SMTP delivery; Jest mocks `window.fetch`.
+`composer test:multilingual` runs `tests/e2e/features/multilingual/provider-matrix.spec.js` with PressWOW Multi-Language. The runner looks for the sibling provider checkout and then the workspace checkout. Set `PWMLANG_PLUGIN_PATH` to override discovery. Standalone runs destroy their environment on exit unless `KEEP_WP_ENV=1`. The Composer release gate includes this suite.
 
 ## Multilingual Provider Feature Matrix
 
-| Feature / scenario | Shared or provider-specific | Polylang only | PressWOW Multi-Language only |
-| --- | --- | --- | --- |
-| Provider exclusivity assertion | Shared | Required | Required |
-| Clone Post copies the source language without joining its translation group | Shared | Required | Required |
-| Custom 404 renders a linked translation and falls back to its source | Shared | Required | Required |
-| Reusable Blocks filters and renders linked sources after post-type configuration | Shared | Required | Required |
-| Popup filters linked records and translates specific-page targeting after post-type configuration | Shared | Required | Required |
-| Translation URL resolves exact translations and language-home fallbacks | Shared | Required | Required |
-| Tab Away writes and reads the provider-language message | Shared | Required | Required |
-| Integrated Custom 404, Reusable Blocks, Popup, and Translation URL use one projected record | Provider-specific (PressWOW Multi-Language) | Not applicable | Required |
+| Feature / scenario | Shared or provider-specific | PressWOW Multi-Language only |
+| --- | --- | --- |
+| Provider exclusivity assertion | Shared | Required |
+| Clone Post copies the language without joining the source translation group | Shared | Required |
+| Custom 404 renders a linked translation and falls back to the source | Shared | Required |
+| Reusable Blocks filters and renders the linked source in the current language | Shared | Required |
+| Popup filters linked records and translates page targeting | Shared | Required |
+| Tab Away reads and writes the message for the current language | Shared | Required |
+| Custom 404, Reusable Blocks and Popup project integrated records | Provider-specific (PressWOW Multi-Language) | Required |

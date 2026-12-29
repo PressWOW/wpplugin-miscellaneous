@@ -1,6 +1,6 @@
 import { __ } from '@wordpress/i18n';
 import { PluginDocumentSettingPanel } from '@wordpress/editor';
-// These native inspector controls have no stable exports; verified on WordPress 7.0 and 7.1.
+// These native inspector controls remain __experimental exports on WordPress 7.2.
 /* eslint-disable @wordpress/no-unsafe-wp-apis */
 import {
 	SelectControl,
@@ -22,6 +22,82 @@ const LAYOUT_KEYS = [
 ];
 const COLOR_KEYS = [ 'overlay_color', 'close_button_color' ];
 const WIDTH_UNITS = [ { value: 'px', label: 'px' } ];
+const DEFAULT_OPTION = {
+	label: __( 'Default', 'presswow-miscellaneous' ),
+	value: '',
+};
+
+const SELECT_FIELDS = [
+	{
+		key: 'position_desktop',
+		label: __( 'Desktop position', 'presswow-miscellaneous' ),
+		options: [
+			DEFAULT_OPTION,
+			{
+				label: __( 'Center', 'presswow-miscellaneous' ),
+				value: 'center',
+			},
+			{
+				label: __( 'Top left', 'presswow-miscellaneous' ),
+				value: 'top-left',
+			},
+			{
+				label: __( 'Top center', 'presswow-miscellaneous' ),
+				value: 'top-center',
+			},
+			{
+				label: __( 'Top right', 'presswow-miscellaneous' ),
+				value: 'top-right',
+			},
+			{
+				label: __( 'Middle left', 'presswow-miscellaneous' ),
+				value: 'middle-left',
+			},
+			{
+				label: __( 'Middle center', 'presswow-miscellaneous' ),
+				value: 'middle-center',
+			},
+			{
+				label: __( 'Middle right', 'presswow-miscellaneous' ),
+				value: 'middle-right',
+			},
+			{
+				label: __( 'Bottom left', 'presswow-miscellaneous' ),
+				value: 'bottom-left',
+			},
+			{
+				label: __( 'Bottom center', 'presswow-miscellaneous' ),
+				value: 'bottom-center',
+			},
+			{
+				label: __( 'Bottom right', 'presswow-miscellaneous' ),
+				value: 'bottom-right',
+			},
+		],
+	},
+	{
+		key: 'position_mobile',
+		label: __( 'Mobile position', 'presswow-miscellaneous' ),
+		options: [
+			DEFAULT_OPTION,
+			{ label: __( 'Top', 'presswow-miscellaneous' ), value: 'top' },
+			{
+				label: __( 'Middle', 'presswow-miscellaneous' ),
+				value: 'middle',
+			},
+			{
+				label: __( 'Bottom', 'presswow-miscellaneous' ),
+				value: 'bottom',
+			},
+		],
+	},
+];
+
+const CORNER_OPTIONS = [
+	DEFAULT_OPTION,
+	{ label: __( 'Square', 'presswow-miscellaneous' ), value: 'square' },
+	{ label: __( 'Rounded', 'presswow-miscellaneous' ), value: 'rounded' },
+];
 
 export default function PopupStylePanels( { meta, setMeta } ) {
 	const overrides = meta?._pwmisc_popup_style_overrides || [];
@@ -38,8 +114,7 @@ export default function PopupStylePanels( { meta, setMeta } ) {
 		} );
 	const setStyle = ( key, nextValue ) => {
 		if ( nextValue === undefined || nextValue === '' ) {
-			resetStyles( [ key ] );
-			return;
+			return resetStyles( [ key ] );
 		}
 		setMeta( {
 			[ `_pwmisc_popup_${ key }` ]: nextValue,
@@ -48,14 +123,12 @@ export default function PopupStylePanels( { meta, setMeta } ) {
 				: [ ...overrides, key ],
 		} );
 	};
-	const defaultOption = {
-		label: __( 'Default', 'presswow-miscellaneous' ),
-		value: '',
-	};
+
 	let corners = '';
 	if ( hasStyle( 'rounded_corners' ) ) {
 		corners = value( 'rounded_corners' ) ? 'rounded' : 'square';
 	}
+
 	const layoutItem = ( key, label, control ) => (
 		<ToolsPanelItem
 			key={ key }
@@ -68,6 +141,7 @@ export default function PopupStylePanels( { meta, setMeta } ) {
 			{ control }
 		</ToolsPanelItem>
 	);
+
 	const colorSettings = [
 		{
 			key: 'overlay_color',
@@ -93,118 +167,17 @@ export default function PopupStylePanels( { meta, setMeta } ) {
 				resetAll={ () => resetStyles( LAYOUT_KEYS ) }
 				style={ { padding: '0 0 16px', borderTop: 0, marginTop: 0 } }
 			>
-				{ layoutItem(
-					'position_desktop',
-					__( 'Desktop position', 'presswow-miscellaneous' ),
-					<SelectControl
-						label={ __(
-							'Desktop position',
-							'presswow-miscellaneous'
-						) }
-						value={ value( 'position_desktop' ) ?? '' }
-						onChange={ ( next ) =>
-							setStyle( 'position_desktop', next )
-						}
-						options={ [
-							defaultOption,
-							{
-								label: __( 'Center', 'presswow-miscellaneous' ),
-								value: 'center',
-							},
-							{
-								label: __(
-									'Top left',
-									'presswow-miscellaneous'
-								),
-								value: 'top-left',
-							},
-							{
-								label: __(
-									'Top center',
-									'presswow-miscellaneous'
-								),
-								value: 'top-center',
-							},
-							{
-								label: __(
-									'Top right',
-									'presswow-miscellaneous'
-								),
-								value: 'top-right',
-							},
-							{
-								label: __(
-									'Middle left',
-									'presswow-miscellaneous'
-								),
-								value: 'middle-left',
-							},
-							{
-								label: __(
-									'Middle center',
-									'presswow-miscellaneous'
-								),
-								value: 'middle-center',
-							},
-							{
-								label: __(
-									'Middle right',
-									'presswow-miscellaneous'
-								),
-								value: 'middle-right',
-							},
-							{
-								label: __(
-									'Bottom left',
-									'presswow-miscellaneous'
-								),
-								value: 'bottom-left',
-							},
-							{
-								label: __(
-									'Bottom center',
-									'presswow-miscellaneous'
-								),
-								value: 'bottom-center',
-							},
-							{
-								label: __(
-									'Bottom right',
-									'presswow-miscellaneous'
-								),
-								value: 'bottom-right',
-							},
-						] }
-					/>
-				) }
-				{ layoutItem(
-					'position_mobile',
-					__( 'Mobile position', 'presswow-miscellaneous' ),
-					<SelectControl
-						label={ __(
-							'Mobile position',
-							'presswow-miscellaneous'
-						) }
-						value={ value( 'position_mobile' ) ?? '' }
-						onChange={ ( next ) =>
-							setStyle( 'position_mobile', next )
-						}
-						options={ [
-							defaultOption,
-							{
-								label: __( 'Top', 'presswow-miscellaneous' ),
-								value: 'top',
-							},
-							{
-								label: __( 'Middle', 'presswow-miscellaneous' ),
-								value: 'middle',
-							},
-							{
-								label: __( 'Bottom', 'presswow-miscellaneous' ),
-								value: 'bottom',
-							},
-						] }
-					/>
+				{ SELECT_FIELDS.map( ( { key, label, options } ) =>
+					layoutItem(
+						key,
+						label,
+						<SelectControl
+							label={ label }
+							value={ value( key ) ?? '' }
+							onChange={ ( next ) => setStyle( key, next ) }
+							options={ options }
+						/>
+					)
 				) }
 				{ layoutItem(
 					'width_desktop',
@@ -230,13 +203,12 @@ export default function PopupStylePanels( { meta, setMeta } ) {
 						step={ 10 }
 						isPressEnterToChange
 						onChange={ ( next ) => {
-							if ( next === '' || next === undefined ) {
-								resetStyles( [ 'width_desktop' ] );
-							} else {
-								const width = Number.parseInt( next, 10 );
-								if ( Number.isFinite( width ) ) {
-									setStyle( 'width_desktop', width );
-								}
+							if ( ! next ) {
+								return resetStyles( [ 'width_desktop' ] );
+							}
+							const width = Number.parseInt( next, 10 );
+							if ( Number.isFinite( width ) ) {
+								setStyle( 'width_desktop', width );
 							}
 						} }
 					/>
@@ -253,20 +225,7 @@ export default function PopupStylePanels( { meta, setMeta } ) {
 								next === '' ? undefined : next === 'rounded'
 							)
 						}
-						options={ [
-							defaultOption,
-							{
-								label: __( 'Square', 'presswow-miscellaneous' ),
-								value: 'square',
-							},
-							{
-								label: __(
-									'Rounded',
-									'presswow-miscellaneous'
-								),
-								value: 'rounded',
-							},
-						] }
+						options={ CORNER_OPTIONS }
 					/>
 				) }
 			</ToolsPanel>

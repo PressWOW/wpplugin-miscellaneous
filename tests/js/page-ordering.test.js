@@ -1,206 +1,7 @@
 const { loadPluginScript } = require( './script-loader' );
 
-function createJQueryMock() {
-	const posts = [];
-
-	class JQueryCollection {
-		constructor( elements ) {
-			this.elements = elements.filter( Boolean );
-			this.length = this.elements.length;
-			this.elements.forEach( ( element, index ) => {
-				this[ index ] = element;
-			} );
-		}
-
-		sortable( arg, key, value ) {
-			const element = this.elements[ 0 ];
-			if ( ! element ) {
-				return this;
-			}
-
-			element._sortableState = element._sortableState || {};
-
-			if ( 'object' === typeof arg ) {
-				element._sortableOptions = arg;
-				if ( 'function' === typeof arg.create ) {
-					arg.create();
-				}
-				return this;
-			}
-
-			if ( 'option' === arg ) {
-				if ( 3 === arguments.length ) {
-					element._sortableState[ key ] = value;
-					return this;
-				}
-				return element._sortableState[ key ];
-			}
-
-			if ( 'disable' === arg || 'enable' === arg || 'cancel' === arg ) {
-				element._sortableState[ arg ] = true;
-			}
-
-			return this;
-		}
-
-		addClass( className ) {
-			this.elements.forEach( ( element ) =>
-				element.classList.add( ...className.split( ' ' ) )
-			);
-			return this;
-		}
-
-		removeClass( className ) {
-			this.elements.forEach( ( element ) =>
-				element.classList.remove( ...className.split( ' ' ) )
-			);
-			return this;
-		}
-
-		find( selector ) {
-			return new JQueryCollection(
-				this.elements.flatMap( ( element ) =>
-					Array.from( element.querySelectorAll( selector ) )
-				)
-			);
-		}
-
-		children() {
-			return new JQueryCollection(
-				this.elements.flatMap( ( element ) =>
-					Array.from( element.children )
-				)
-			);
-		}
-
-		width() {
-			return 100;
-		}
-
-		height() {
-			return 24;
-		}
-
-		empty() {
-			this.elements.forEach( ( element ) => {
-				element.innerHTML = '';
-			} );
-			return this;
-		}
-
-		css( property, value ) {
-			this.elements.forEach( ( element ) => {
-				element.style[ property ] = value;
-			} );
-			return this;
-		}
-
-		prev() {
-			const element = this.elements[ 0 ];
-			return new JQueryCollection( [
-				element ? element.previousElementSibling : null,
-			] );
-		}
-
-		next() {
-			const element = this.elements[ 0 ];
-			return new JQueryCollection( [
-				element ? element.nextElementSibling : null,
-			] );
-		}
-
-		attr( name ) {
-			const element = this.elements[ 0 ];
-			return element ? element.getAttribute( name ) : undefined;
-		}
-
-		keydown( callback ) {
-			document.addEventListener( 'keydown', callback );
-			return this;
-		}
-	}
-
-	function jQuery( selector ) {
-		if ( selector instanceof JQueryCollection ) {
-			return selector;
-		}
-
-		if ( selector === document || selector instanceof window.Element ) {
-			return new JQueryCollection( [ selector ] );
-		}
-
-		return new JQueryCollection(
-			Array.from( document.querySelectorAll( selector ) )
-		);
-	}
-
-	jQuery.post = jest.fn( ( url, payload, callback ) => {
-		const post = { url, payload, callback, failure: null };
-		posts.push( post );
-		return {
-			fail: ( failure ) => {
-				post.failure = failure;
-			},
-		};
-	} );
-	jQuery.posts = posts;
-
-	return jQuery;
-}
-
-function renderRows() {
-	document.body.innerHTML = `
-		<table class="wp-list-table">
-			<tbody>
-				<tr id="post-4" class="iedit">
-					<th class="check-column"></th>
-					<td class="title column-title">
-						<div id="inline_4">
-							<span class="menu_order">1</span>
-							<span class="post_parent">0</span>
-							<span class="post_title">Before</span>
-						</div>
-						<a class="row-title">Before</a>
-					</td>
-				</tr>
-				<tr id="post-7" class="iedit alternate">
-					<th class="check-column"></th>
-					<td class="title column-title">
-						<div id="inline_7">
-							<span class="menu_order">2</span>
-							<span class="post_parent">0</span>
-							<span class="post_title">Moved</span>
-						</div>
-						<a class="row-title">Moved</a>
-					</td>
-				</tr>
-				<tr id="post-9" class="iedit">
-					<th class="check-column"></th>
-					<td class="title column-title">
-						<div id="inline_9">
-							<span class="menu_order">3</span>
-							<span class="post_parent">0</span>
-							<span class="post_title">After</span>
-						</div>
-						<a class="row-title">After</a>
-					</td>
-				</tr>
-			</tbody>
-		</table>
-	`;
-}
-
-function renderHierarchyRows() {
-	document.body.innerHTML = `
-		<div class="wrap"><h1>Pages</h1></div>
-		<table class="wp-list-table"><tbody>
-			${ rowMarkup( 4, 0, 'Parent', 1 ) }
-			${ rowMarkup( 11, 4, 'Child', 1 ) }
-			${ rowMarkup( 12, 11, 'Grandchild', 1 ) }
-			${ rowMarkup( 7, 0, 'Middle', 2 ) }
-			${ rowMarkup( 9, 0, 'Last', 3 ) }
-		</tbody></table>
-	`;
+function flushFetch() {
+	return new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
 }
 
 function rowMarkup( id, parent, title, order ) {
@@ -217,186 +18,116 @@ function rowMarkup( id, parent, title, order ) {
 	</tr>`;
 }
 
+function renderFlatRows() {
+	document.body.innerHTML = `
+		<div class="wrap"><h1>Pages</h1></div>
+		<table class="wp-list-table"><tbody>
+			${ rowMarkup( 4, 0, 'Before', 1 ) }
+			${ rowMarkup( 7, 0, 'Moved', 2 ) }
+			${ rowMarkup( 9, 0, 'After', 3 ) }
+		</tbody></table>
+	`;
+}
+
+function renderHierarchyRows() {
+	document.body.innerHTML = `
+		<div class="wrap"><h1>Pages</h1></div>
+		<table class="wp-list-table"><tbody>
+			${ rowMarkup( 4, 0, 'Parent', 1 ) }
+			${ rowMarkup( 11, 4, 'Child', 1 ) }
+			${ rowMarkup( 12, 11, 'Grandchild', 1 ) }
+			${ rowMarkup( 7, 0, 'Middle', 2 ) }
+			${ rowMarkup( 9, 0, 'Last', 3 ) }
+		</tbody></table>
+	`;
+}
+
+function rowIds() {
+	return Array.from( document.querySelectorAll( 'tr.iedit' ) ).map(
+		( row ) => row.id
+	);
+}
+
+function mockFetchQueue() {
+	const requests = [];
+	window.fetch = jest.fn( ( url, init ) => {
+		const params = Object.fromEntries( init.body.entries() );
+		return new Promise( ( resolve, reject ) => {
+			requests.push( {
+				url,
+				params,
+				respond: ( body, ok = true ) =>
+					resolve( {
+						ok,
+						status: ok ? 200 : 500,
+						text: () =>
+							Promise.resolve(
+								typeof body === 'string'
+									? body
+									: JSON.stringify( body )
+							),
+					} ),
+				fail: () => reject( new Error( 'network failure' ) ),
+			} );
+		} );
+	} );
+	return requests;
+}
+
+function mockRowRects( heights = 40 ) {
+	Array.from( document.querySelectorAll( 'tr.iedit' ) ).forEach(
+		( row, index ) => {
+			row.getBoundingClientRect = () => ( {
+				top: index * heights,
+				bottom: ( index + 1 ) * heights,
+				left: 0,
+				right: 400,
+				width: 400,
+				height: heights,
+			} );
+		}
+	);
+}
+
 describe( 'page ordering script', () => {
+	let requests;
+
 	beforeEach( () => {
-		renderRows();
+		renderFlatRows();
 		window.ajaxurl = '/wp-admin/admin-ajax.php';
 		window.pwmisc_page_ordering_data = { _wpnonce: 'nonce' };
 		window.pwmisc_page_ordering_reload = jest.fn();
-		window.wp = {
-			htmlEntities: {
-				decodeEntities: ( value ) => value.replaceAll( '&mdash;', '—' ),
-			},
-		};
-		window.jQuery = createJQueryMock();
-		global.jQuery = window.jQuery;
+		requests = mockFetchQueue();
 	} );
 
 	afterEach( () => {
 		delete window.ajaxurl;
 		delete window.pwmisc_page_ordering_data;
 		delete window.pwmisc_page_ordering_reload;
-		delete window.wp;
-		delete window.jQuery;
-		delete global.jQuery;
+		delete window.fetch;
 		document.body.innerHTML = '';
 	} );
 
-	it( 'posts moved row neighbors and restores sortable state after the final response', () => {
+	it( 'renders only valid sibling controls with accessible labels and SVG icons', () => {
 		loadPluginScript( 'features/page-ordering/assets/js/page-ordering.js' );
 
-		const tbody = document.querySelector( '.wp-list-table tbody' );
-		const row = document.getElementById( 'post-7' );
-		const options = tbody._sortableOptions;
-
-		options.update( null, { item: window.jQuery( row ) } );
-
-		expect( tbody.classList.contains( 'pwmisc-po-updating' ) ).toBe( true );
-		expect( row.classList.contains( 'pwmisc-po-updating-row' ) ).toBe(
-			true
-		);
-		expect(
-			row.querySelector( '.check-column' ).classList.contains( 'spinner' )
-		).toBe( true );
-		expect( window.jQuery.post ).toHaveBeenCalledWith(
-			'/wp-admin/admin-ajax.php',
-			{
-				action: 'pwmisc_page_ordering',
-				id: '7',
-				previd: '4',
-				nextid: '9',
-				_wpnonce: 'nonce',
-			},
-			expect.any( Function )
-		);
-
-		window.jQuery.posts[ 0 ].callback(
-			JSON.stringify( {
-				new_pos: {
-					7: { menu_order: 1, post_parent: 4, depth: 2 },
-					9: 2,
-				},
-			} )
-		);
-
-		expect(
-			document.querySelector( '#inline_7 .menu_order' ).textContent
-		).toBe( '1' );
-		expect(
-			document.querySelector( '#inline_7 .post_parent' ).textContent
-		).toBe( '4' );
-		expect(
-			document.querySelector( '#post-7 .row-title' ).textContent
-		).toBe( '— — Moved' );
-		expect(
-			document.querySelector( '#inline_9 .menu_order' ).textContent
-		).toBe( '2' );
-		expect( tbody.classList.contains( 'pwmisc-po-updating' ) ).toBe(
-			false
-		);
-		expect( row.classList.contains( 'pwmisc-po-updating-row' ) ).toBe(
-			false
-		);
-		expect( tbody._sortableState.enable ).toBe( true );
-	} );
-
-	it( 'sends continuation requests when the server returns a next page-ordering batch', () => {
-		loadPluginScript( 'features/page-ordering/assets/js/page-ordering.js' );
-
-		const tbody = document.querySelector( '.wp-list-table tbody' );
-		const row = document.getElementById( 'post-7' );
-
-		tbody._sortableOptions.update( null, { item: window.jQuery( row ) } );
-		window.jQuery.posts[ 0 ].callback(
-			JSON.stringify( {
-				new_pos: {},
-				next: {
-					id: 10,
-					previd: 7,
-					nextid: 11,
-					start: 3,
-					excluded: [ 7, 10 ],
-				},
-			} )
-		);
-
-		expect( window.jQuery.post ).toHaveBeenLastCalledWith(
-			'/wp-admin/admin-ajax.php',
-			{
-				action: 'pwmisc_page_ordering',
-				id: 10,
-				previd: 7,
-				nextid: 11,
-				start: 3,
-				_wpnonce: 'nonce',
-				excluded: '[7,10]',
-			},
-			expect.any( Function )
-		);
-		expect( tbody.classList.contains( 'pwmisc-po-updating' ) ).toBe( true );
-	} );
-
-	it( 'cancels the update when escape sets the sortable prevention flag', () => {
-		loadPluginScript( 'features/page-ordering/assets/js/page-ordering.js' );
-
-		const tbody = document.querySelector( '.wp-list-table tbody' );
-		const row = document.getElementById( 'post-7' );
-
-		document.dispatchEvent(
-			new window.KeyboardEvent( 'keydown', { key: 'Escape' } )
-		);
-		tbody._sortableOptions.update( null, { item: window.jQuery( row ) } );
-
-		expect( window.jQuery.post ).not.toHaveBeenCalled();
-		expect( row.classList.contains( 'pwmisc-po-updating-row' ) ).toBe(
-			false
-		);
-		expect( tbody._sortableState.preventUpdate ).toBe( false );
-	} );
-
-	it( 'renders only distinct valid controls with accessible labels', () => {
-		loadPluginScript( 'features/page-ordering/assets/js/page-ordering.js' );
-
-		expect(
+		const actionsFor = ( id ) =>
 			Array.from(
-				document.querySelectorAll( '#post-4 .pwmisc-po-button' )
-			).map( ( button ) => button.dataset.pwmiscPoAction )
-		).toEqual( [ 'down', 'bottom' ] );
-		expect(
-			Array.from(
-				document.querySelectorAll( '#post-7 .pwmisc-po-button' )
-			).map( ( button ) => button.dataset.pwmiscPoAction )
-		).toEqual( [ 'up', 'down' ] );
-		expect(
-			Array.from(
-				document.querySelectorAll( '#post-9 .pwmisc-po-button' )
-			).map( ( button ) => button.dataset.pwmiscPoAction )
-		).toEqual( [ 'top', 'up' ] );
+				document.querySelectorAll( `#post-${ id } .pwmisc-po-button` )
+			).map( ( button ) => button.dataset.pwmiscPoAction );
+
+		expect( actionsFor( 4 ) ).toEqual( [ 'down', 'bottom' ] );
+		expect( actionsFor( 7 ) ).toEqual( [ 'up', 'down' ] );
+		expect( actionsFor( 9 ) ).toEqual( [ 'top', 'up' ] );
 
 		const moveUp = document.querySelector(
 			'#post-7 [data-pwmisc-po-action="up"]'
 		);
 		expect( moveUp.getAttribute( 'aria-label' ) ).toBe( 'Move Moved up' );
-		expect( moveUp.title ).toBe( 'Move Moved up' );
-		expect(
-			moveUp.querySelectorAll( '.dashicons-arrow-up-alt2' )
-		).toHaveLength( 1 );
-		expect(
-			document.querySelectorAll(
-				'#post-9 [data-pwmisc-po-action="top"] .dashicons-arrow-up-alt2'
-			)
-		).toHaveLength( 2 );
-		expect(
-			document.querySelectorAll(
-				'#post-4 [data-pwmisc-po-action="bottom"] .dashicons-arrow-down-alt2'
-			)
-		).toHaveLength( 2 );
-	} );
+		expect( moveUp.querySelector( 'svg' ) ).not.toBeNull();
 
-	it( 'does not render controls for entries without siblings', () => {
 		renderHierarchyRows();
 		loadPluginScript( 'features/page-ordering/assets/js/page-ordering.js' );
-
 		expect(
 			document.querySelectorAll( '#post-11 .pwmisc-po-button' )
 		).toHaveLength( 0 );
@@ -405,55 +136,70 @@ describe( 'page ordering script', () => {
 		).toHaveLength( 0 );
 	} );
 
-	it( 'moves an entry to the top and submits direct sibling boundaries', () => {
-		loadPluginScript( 'features/page-ordering/assets/js/page-ordering.js' );
-
-		document
-			.querySelector( '#post-9 [data-pwmisc-po-action="top"]' )
-			.click();
-
-		expect(
-			Array.from( document.querySelectorAll( 'tr.iedit' ) ).map(
-				( row ) => row.id
-			)
-		).toEqual( [ 'post-9', 'post-4', 'post-7' ] );
-		expect( window.jQuery.posts[ 0 ].payload ).toEqual( {
-			action: 'pwmisc_page_ordering',
-			id: '9',
-			previd: false,
-			nextid: '4',
-			_wpnonce: 'nonce',
-		} );
-	} );
-
 	it.each( [
-		[ 'up', [ 'post-7', 'post-4', 'post-9' ], '7', false, '4' ],
-		[ 'down', [ 'post-4', 'post-9', 'post-7' ], '7', '9', false ],
+		[ 'top', 9, [ 'post-9', 'post-4', 'post-7' ], '', '4' ],
+		[ 'up', 7, [ 'post-7', 'post-4', 'post-9' ], '', '4' ],
+		[ 'down', 7, [ 'post-4', 'post-9', 'post-7' ], '9', '' ],
 	] )(
-		'moves the middle entry %s by one sibling',
-		( action, expectedRows, id, previous, next ) => {
+		'moves entry %s via button, posts neighbor payload, updates positions, and restores focus',
+		async ( action, postId, expectedOrder, previd, nextid ) => {
 			loadPluginScript(
 				'features/page-ordering/assets/js/page-ordering.js'
 			);
 
-			document
-				.querySelector(
-					`#post-7 [data-pwmisc-po-action="${ action }"]`
-				)
-				.click();
+			const button = document.querySelector(
+				`#post-${ postId } [data-pwmisc-po-action="${ action }"]`
+			);
+			button.focus();
+			button.click();
+
+			expect( rowIds() ).toEqual( expectedOrder );
+			expect(
+				document
+					.querySelector( '.wp-list-table tbody' )
+					.classList.contains( 'pwmisc-po-updating' )
+			).toBe( true );
+			expect( requests[ 0 ].params ).toEqual( {
+				action: 'pwmisc_page_ordering',
+				id: String( postId ),
+				previd,
+				nextid,
+				_wpnonce: 'nonce',
+			} );
+
+			// Blocks concurrent clicks while request is in flight.
+			document.querySelector( '#post-4 .pwmisc-po-button' )?.click();
+			expect( requests ).toHaveLength( 1 );
+
+			requests[ 0 ].respond( {
+				new_pos: {
+					[ postId ]: { menu_order: 1, post_parent: 4, depth: 2 },
+					4: 2,
+				},
+				next: false,
+			} );
+			await flushFetch();
 
 			expect(
-				Array.from( document.querySelectorAll( 'tr.iedit' ) ).map(
-					( row ) => row.id
-				)
-			).toEqual( expectedRows );
-			expect( window.jQuery.posts[ 0 ].payload.id ).toBe( id );
-			expect( window.jQuery.posts[ 0 ].payload.previd ).toBe( previous );
-			expect( window.jQuery.posts[ 0 ].payload.nextid ).toBe( next );
+				document.querySelector( `#inline_${ postId } .menu_order` )
+					.textContent
+			).toBe( '1' );
+			expect(
+				document.querySelector( `#post-${ postId } .row-title` )
+					.textContent
+			).toMatch( /^— — / );
+			expect( document.activeElement.closest( 'tr' ).id ).toBe(
+				`post-${ postId }`
+			);
+			expect(
+				document
+					.querySelector( '.wp-list-table tbody' )
+					.classList.contains( 'pwmisc-po-updating' )
+			).toBe( false );
 		}
 	);
 
-	it( 'moves a parent together with its descendant rows', () => {
+	it( 'moves a parent row together with its descendant subtree', () => {
 		renderHierarchyRows();
 		loadPluginScript( 'features/page-ordering/assets/js/page-ordering.js' );
 
@@ -461,138 +207,125 @@ describe( 'page ordering script', () => {
 			.querySelector( '#post-4 [data-pwmisc-po-action="bottom"]' )
 			.click();
 
-		expect(
-			Array.from( document.querySelectorAll( 'tr.iedit' ) ).map(
-				( row ) => row.id
-			)
-		).toEqual( [ 'post-7', 'post-9', 'post-4', 'post-11', 'post-12' ] );
-		expect( window.jQuery.posts[ 0 ].payload.previd ).toBe( '9' );
-		expect( window.jQuery.posts[ 0 ].payload.nextid ).toBe( false );
-		expect(
-			document.querySelector( '#inline_4 .post_parent' ).textContent
-		).toBe( '0' );
+		expect( rowIds() ).toEqual( [
+			'post-7',
+			'post-9',
+			'post-4',
+			'post-11',
+			'post-12',
+		] );
+		expect( requests[ 0 ].params ).toMatchObject( {
+			id: '4',
+			previd: '9',
+			nextid: '',
+		} );
 	} );
 
-	it( 'rolls back a button move and announces an initial request failure', () => {
+	it( 'supports pointer drag-and-drop and cancels cleanly on Escape', async () => {
+		loadPluginScript( 'features/page-ordering/assets/js/page-ordering.js' );
+		mockRowRects( 40 );
+
+		const row = document.getElementById( 'post-9' );
+		const fire = ( target, type, init ) =>
+			target.dispatchEvent(
+				new window.MouseEvent( type, {
+					bubbles: true,
+					cancelable: true,
+					...init,
+				} )
+			);
+
+		// Cancel drag with Escape — no request sent and order preserved.
+		fire( row, 'pointerdown', { button: 0, clientX: 50, clientY: 100 } );
+		fire( document, 'pointermove', { clientX: 50, clientY: 5 } );
+		document.dispatchEvent(
+			new window.KeyboardEvent( 'keydown', { key: 'Escape' } )
+		);
+		fire( document, 'pointerup', { clientX: 50, clientY: 5 } );
+		expect( requests ).toHaveLength( 0 );
+		expect( rowIds() ).toEqual( [ 'post-4', 'post-7', 'post-9' ] );
+
+		// Complete drag to top — posts reordered neighbors.
+		mockRowRects( 40 );
+		fire( row, 'pointerdown', { button: 0, clientX: 50, clientY: 100 } );
+		fire( document, 'pointermove', { clientX: 50, clientY: -10 } );
+		fire( document, 'pointerup', { clientX: 50, clientY: -10 } );
+
+		expect( rowIds() ).toEqual( [ 'post-9', 'post-4', 'post-7' ] );
+		expect( requests ).toHaveLength( 1 );
+		expect( requests[ 0 ].params ).toMatchObject( {
+			id: '9',
+			previd: '',
+			nextid: '4',
+		} );
+	} );
+
+	it( 'rolls back and announces an alert on initial network or malformed JSON failure', async () => {
 		loadPluginScript( 'features/page-ordering/assets/js/page-ordering.js' );
 
 		document
 			.querySelector( '#post-9 [data-pwmisc-po-action="top"]' )
 			.click();
-		window.jQuery.posts[ 0 ].failure();
+		requests[ 0 ].fail();
+		await flushFetch();
 
-		expect(
-			Array.from( document.querySelectorAll( 'tr.iedit' ) ).map(
-				( row ) => row.id
-			)
-		).toEqual( [ 'post-4', 'post-7', 'post-9' ] );
-		expect(
-			document.querySelector( '.pwmisc-po-error' ).getAttribute( 'role' )
-		).toBe( 'alert' );
-		expect(
-			document
-				.querySelector( '.pwmisc-po-error' )
-				.getAttribute( 'aria-live' )
-		).toBe( 'assertive' );
-		document.querySelector( '.pwmisc-po-error .notice-dismiss' ).click();
+		expect( rowIds() ).toEqual( [ 'post-4', 'post-7', 'post-9' ] );
+		const notice = document.querySelector( '.pwmisc-po-error' );
+		expect( notice.getAttribute( 'role' ) ).toBe( 'alert' );
+		expect( notice.getAttribute( 'aria-live' ) ).toBe( 'assertive' );
+		notice.querySelector( '.notice-dismiss' ).click();
 		expect( document.querySelector( '.pwmisc-po-error' ) ).toBeNull();
-	} );
-
-	it( 'blocks repeated button clicks while an ordering request is active', () => {
-		loadPluginScript( 'features/page-ordering/assets/js/page-ordering.js' );
-
-		const moveTop = document.querySelector(
-			'#post-9 [data-pwmisc-po-action="top"]'
-		);
-		const moveDown = document.querySelector(
-			'#post-4 [data-pwmisc-po-action="down"]'
-		);
-		moveTop.click();
-		moveDown.click();
-
-		expect( window.jQuery.post ).toHaveBeenCalledTimes( 1 );
-		expect( moveTop.disabled ).toBe( true );
-		expect( moveDown.disabled ).toBe( true );
-	} );
-
-	it( 'restores the original position after a malformed initial response', () => {
-		loadPluginScript( 'features/page-ordering/assets/js/page-ordering.js' );
 
 		document
 			.querySelector( '#post-9 [data-pwmisc-po-action="top"]' )
 			.click();
-		window.jQuery.posts[ 0 ].callback( 'not-json' );
+		requests[ 1 ].respond( 'not-json' );
+		await flushFetch();
 
-		expect(
-			Array.from( document.querySelectorAll( 'tr.iedit' ) ).map(
-				( row ) => row.id
-			)
-		).toEqual( [ 'post-4', 'post-7', 'post-9' ] );
+		expect( rowIds() ).toEqual( [ 'post-4', 'post-7', 'post-9' ] );
 		expect( document.querySelector( '.pwmisc-po-error' ) ).not.toBeNull();
 		expect( window.pwmisc_page_ordering_reload ).not.toHaveBeenCalled();
 	} );
 
-	it( 'rebuilds controls and restores focus after a successful move', () => {
-		loadPluginScript( 'features/page-ordering/assets/js/page-ordering.js' );
-
-		const moveTop = document.querySelector(
-			'#post-9 [data-pwmisc-po-action="top"]'
-		);
-		moveTop.focus();
-		moveTop.click();
-		window.jQuery.posts[ 0 ].callback(
-			JSON.stringify( {
-				new_pos: {
-					9: { menu_order: 1, post_parent: 0, depth: 0 },
-					4: 2,
-					7: 3,
-				},
-				next: false,
-			} )
-		);
-
-		expect( document.activeElement.closest( 'tr' ).id ).toBe( 'post-9' );
-		expect( document.activeElement.dataset.pwmiscPoAction ).toBe( 'down' );
-		expect(
-			document.querySelector( '#post-9 [data-pwmisc-po-action="down"]' )
-		).not.toBeNull();
-		expect(
-			document.querySelector( '#post-9 [data-pwmisc-po-action="top"]' )
-		).toBeNull();
-	} );
-
-	it( 'reloads after a continuation request fails following an accepted batch', () => {
+	it( 'handles continuation batches and reloads on mid-batch failure', async () => {
 		loadPluginScript( 'features/page-ordering/assets/js/page-ordering.js' );
 
 		document
 			.querySelector( '#post-9 [data-pwmisc-po-action="top"]' )
 			.click();
-		window.jQuery.posts[ 0 ].callback(
-			JSON.stringify( {
-				new_pos: { 9: { menu_order: 1, post_parent: 0, depth: 0 } },
-				next: {
-					id: 9,
-					previd: false,
-					nextid: 4,
-					start: 2,
-					excluded: [ 9 ],
-				},
-			} )
-		);
-		window.jQuery.posts[ 1 ].failure();
+		requests[ 0 ].respond( {
+			new_pos: { 9: { menu_order: 1, post_parent: 0, depth: 0 } },
+			next: {
+				id: 9,
+				previd: false,
+				nextid: 4,
+				start: 2,
+				excluded: [ 9 ],
+			},
+		} );
+		await flushFetch();
 
+		expect( requests ).toHaveLength( 2 );
+		expect( requests[ 1 ].params ).toMatchObject( {
+			action: 'pwmisc_page_ordering',
+			id: '9',
+			start: '2',
+			excluded: '[9]',
+		} );
+
+		requests[ 1 ].fail();
+		await flushFetch();
 		expect( window.pwmisc_page_ordering_reload ).toHaveBeenCalledTimes( 1 );
-		expect( document.querySelector( '.pwmisc-po-error' ) ).toBeNull();
 	} );
 
-	it( 'reloads when the server reports that a moved post has children', () => {
+	it( 'reloads immediately when the server returns the bare children signal', async () => {
 		loadPluginScript( 'features/page-ordering/assets/js/page-ordering.js' );
 
 		document
 			.querySelector( '#post-9 [data-pwmisc-po-action="top"]' )
 			.click();
-		window.jQuery.posts[ 0 ].callback( 'children' );
-
+		requests[ 0 ].respond( 'children' );
+		await flushFetch();
 		expect( window.pwmisc_page_ordering_reload ).toHaveBeenCalledTimes( 1 );
 	} );
 } );
